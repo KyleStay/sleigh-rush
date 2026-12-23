@@ -755,7 +755,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. The mint section shows the landing or join. Finish with a short upward stroke. An orange tip and arrow show the takeoff.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -1156,6 +1156,22 @@ function draw(t) {
   if (draft.length > 1) {
     const unsafe = assist && showGhost && !previewPending && ghost.at(-1)?.[6];
     path(draft, unsafe ? "#ff6280" : "#ffda64", 7);
+    const split = takeoffs.get(draft);
+    const approach = approaches.get(draft);
+    if (!unsafe && approach) path(draft.slice(0, approach + 1), "#78ffdc", 7);
+    if (split) {
+      const tip = draft.at(-1);
+      if (!unsafe) path(draft.slice(split.knee), "#ff974d", 7);
+      path(
+        [
+          along(tip, split.angle + 2.55, 10 / z),
+          tip,
+          along(tip, split.angle - 2.55, 10 / z),
+        ],
+        "white",
+        2.5 / z,
+      );
+    }
     for (let p of [draft[0], draft.at(-1)]) dot(...p, 7, "white");
   }
   if (mode !== "edit" || !showGhost)

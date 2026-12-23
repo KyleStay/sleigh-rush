@@ -18,6 +18,83 @@ function nearbyEnd(p, paths, radius, except) {
   }
   return best;
 }
+// Detect a sustained final turn before smoothing. Compare equal distances
+// either side of a possible corner, not equal counts of pointer events.
+// Keep the split on the original vertex so sparse flicks stay accurate.
+const takeoffs = new WeakMap();
+const approaches = new WeakMap();
+function takeoffCorner(pts, lengths, zoom) {
+  const end = pts.at(-1),
+    len = lengths.at(-1);
+  let best,
+    strongest = 0.09;
+  for (let i = pts.length - 2; i > 0; i--) {
+    const tail = (len - lengths[i]) * zoom;
+    if (tail > 85 || lengths[i] * zoom < 32) break;
+    if (tail < 9 || dist(pts[i], end) * zoom < tail * 0.965) continue;
+    const width = Math.min(tail, 16) / zoom;
+    function side(sign) {
+      const s = lengths[i] + sign * width;
+      let k = i;
+      while (
+        (lengths[k + sign] - s) * sign < 0 &&
+        k + sign > 0 &&
+        k + sign < pts.length - 1
+      )
+        k += sign;
+      const f = (s - lengths[k]) / (lengths[k + sign] - lengths[k] || 1);
+      return pts[k].map((v, j) => v + f * (pts[k + sign][j] - v));
+    }
+    const left = side(-1),
+      right = side(1),
+      corner = pts[i];
+    const incoming = direction(left, corner),
+      angle = direction(corner, end);
+    const turn = Math.cos(incoming - angle);
+    if (
+      turn > 0.9 ||
+      turn < -0.55 ||
+      Math.cos(direction(corner, right) - angle) < 0.97
+    )
+      continue;
+    const strength = 2 - dist(left, right) / width;
+    if (strength > strongest) {
+      strongest = strength;
+      best = { i, corner, incoming, angle, width };
+    }
+  }
+  return best;
+}
+
+// Trim only the knee. The traverse and straight launch share tangents
+// with the two ends of this short quadratic fillet.
+function fitTakeoff(pts, lengths, zoom, entry, split) {
+  const { i, corner, incoming, angle, width } = split;
+  const trim = width * 0.53;
+  const left = along(corner, incoming, -trim),
+    right = along(corner, angle, trim);
+  let k = i;
+  while (k > 1 && lengths[k - 1] > lengths[i] - trim) k--;
+  const out = fittedStroke([...pts.slice(0, k), left], zoom, entry, {
+    point: left,
+    angle: incoming + Math.PI,
+  });
+  const knee = out.length - 1;
+  const steps = Math.max(32, Math.ceil(trim));
+  for (let j = 1; j <= steps; j++) {
+    const t = j / steps;
+    out.push(
+      left.map(
+        (v, d) =>
+          v * (1 - t) ** 2 + 2 * t * (1 - t) * corner[d] + t * t * right[d],
+      ),
+    );
+  }
+  out.push(...sample(right, pts.at(-1)).slice(1));
+  takeoffs.set(out, { knee, angle });
+  return out;
+}
+
 // Give each input sample equal weight per unit of distance, independent of
 // event rate, then fit a smooth piecewise cubic through the filtered knots.
 function fittedStroke(raw, zoom, entry, exit) {
@@ -29,6 +106,8 @@ function fittedStroke(raw, zoom, entry, exit) {
     lengths.push(lengths.at(-1) + dist(pts[i - 1], pts[i]));
   const len = lengths.at(-1);
   if (len < 3 / zoom) return [a];
+  const split = !exit && takeoffCorner(pts, lengths, zoom);
+  if (split) return fitTakeoff(pts, lengths, zoom, entry, split);
   const n = Math.max(1, Math.round((len * zoom) / 28)),
     knots = [a];
   let index = 1;
@@ -93,6 +172,11 @@ function fittedStroke(raw, zoom, entry, exit) {
       );
     }
   }
+  if (entry)
+    approaches.set(
+      out,
+      Math.min(out.length - 1, Math.max(8, Math.ceil((out.length - 1) / n))),
+    );
   // A steady tangent at a free lip prevents tiny finger tremors turning
   // into extreme launch spin. Leave the intentional middle curvature intact.
   if (out.length >= 7) {
@@ -193,14 +277,16 @@ function easeCatch(guide, path, zoom, shift = 0) {
   for (let i = 1; i < path.length; i++)
     lengths.push(lengths.at(-1) + dist(path[i - 1], path[i]));
   const length = lengths.at(-1);
+  const split = takeoffs.get(path);
   const run = Math.min(
-    length * 0.8,
+    split ? lengths[split.knee] * 0.85 : length * 0.8,
     Math.max(64 / zoom, dist(contact, path[0]) * 1.6),
   );
   const pad = Math.min(run * 0.26, 14 / zoom);
   const out = sample(point, contact);
   for (let i = 1; i < path.length; i++) {
     const d = lengths[i];
+    if (d <= run) approaches.set(out, out.length);
     const t = Math.max(0, Math.min(1, (d - pad) / (run - pad)));
     const w = t * t * (3 - 2 * t);
     const straight = along(contact, angle, d);
@@ -211,6 +297,11 @@ function easeCatch(guide, path, zoom, shift = 0) {
       ),
     );
   }
+  if (split)
+    takeoffs.set(out, {
+      ...split,
+      knee: split.knee + out.length - path.length,
+    });
   return out;
 }
 
@@ -295,6 +386,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
   const assess = (path) =>
     testStroke(path, base, base.length ? origin : leftEnd(path));
   const first = assess(stroke);
+  const split = takeoffs.get(stroke);
   const keep = {
     stroke,
     changed: false,
@@ -304,6 +396,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
   if (
     !first.crash &&
     first.used &&
+    (!split || first.lipDistance * zoom < 8) &&
     !first.stalled &&
     (kind !== "loop" || first.loops)
   )
@@ -323,6 +416,19 @@ function safeStroke(stroke, base, origin, zoom, kind) {
         yield loopPoints(...a, (height * scale) / 2);
       }
       return;
+    }
+    // Reduce waviness only in the traverse, leaving both the approach
+    // and every sample of a deliberate takeoff intact.
+    if (split) {
+      let path = stroke;
+      for (let pass = 0; pass < 24; pass++) {
+        path = path.map((p, i) =>
+          i < 3 || i >= split.knee - 2
+            ? p
+            : p.map((v, j) => (path[i - 2][j] + 2 * v + path[i + 2][j]) / 4),
+        );
+        if ([2, 9, 23].includes(pass)) yield path;
+      }
     }
     // Soften bends first, keeping the endpoints and any existing joins.
     if (first.crash || entry || exit || !base.length) {
@@ -428,9 +534,15 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     if (entry && dist(candidate[0], a) > 0.01) continue;
     if (exit && dist(candidate.at(-1), b) > 0.01) continue;
     let score = editCost(candidate, stroke, zoom);
+    if (split) {
+      const delta = direction(candidate.at(-2), candidate.at(-1)) - split.angle;
+      score +=
+        350 * Math.abs(Math.sin(delta / 2)) + dist(candidate.at(-1), b) * zoom;
+    }
     if (score >= cost) continue;
     const result = assess(candidate);
     // A near miss at the lip can turn an intended jump into a flat launch.
+    if (split && result.lipDistance * zoom > 8) score += 250;
     score += Math.min(100, Math.max(0, result.lipDistance * zoom - 6) * 2);
     if (score >= cost) continue;
     if (
@@ -445,6 +557,8 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     }
     if (performance.now() > budget) break;
   }
+  if (split && first.used && !first.crash && !first.stalled && cost >= 250)
+    return keep;
   return best || keep;
 }
 function leftEnd(path) {

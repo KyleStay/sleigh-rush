@@ -47,6 +47,40 @@ const { pathToFileURL } = require("node:url");
       });
     });
     assert.deepEqual(ramps, [true, true, true]);
+    const kicks = await page.evaluate(() => {
+      const guide = ghost.filter((q) => q[8])[10][8],
+        [x, y] = guide.contact;
+      return [0, 80, 200].map((drop) => {
+        const raw = [
+          [0, 0],
+          [85, 65],
+          [180, 100],
+          [320, 100],
+          [332, 84],
+        ].map(([u, v]) => [x + u, y + v + drop]);
+        const path = drop ? fittedStroke(raw, z) : landingStroke(guide, raw, z);
+        const { stroke } = safeStroke(path, lines, start, z, "pencil");
+        const track = railsFor([...lines, stroke]),
+          sled = release(track, start);
+        for (let i = 0; i < 600 && sled.x < stroke.at(-1)[0]; i++)
+          advance(sled, track, 1 / 120);
+        const dense = raw.flatMap((v, i) =>
+          i ? sample(raw[i - 1], v).slice(1) : [v],
+        );
+        const intent = takeoffs.get(fittedStroke(dense, z));
+        return (
+          !!intent &&
+          !sled.edge &&
+          !sled.crash &&
+          sled.vy < 0 &&
+          Math.abs(sled.a - Math.atan2(-16, 12)) < 0.01 &&
+          Math.abs(sled.spin) < 0.01 &&
+          Math.abs(intent.angle - sled.a) < 0.01 &&
+          dist(stroke.at(-1), raw.at(-1)) < 0.01
+        );
+      });
+    });
+    assert.deepEqual(kicks, [true, true, true]);
     const rough = await page.evaluate(() => {
       let crashes = 0,
         auto = 0;
