@@ -20,6 +20,9 @@ const { pathToFileURL } = require("node:url");
     assert.ok(
       await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
     );
+    await page.tap("#ghost");
+    assert.ok(await page.evaluate(() => !showGhost));
+    await page.tap("#ghost");
     await page.tap("#ride");
     await page.waitForFunction(() => rider.time > 0.4);
     await page.tap("#ride");
@@ -58,8 +61,13 @@ const { pathToFileURL } = require("node:url");
     for (let i = 0; i < 4; i++) {
       const result = await page.evaluate((i) => {
         load(i);
+        const predicted = ghost.at(-1);
+        if (!ghost.some((q) => q[3] && q[5] > 0.6) || !ghost.some((q) => q[7]))
+          throw Error("Missing loaded or landing ghost");
         ride();
         for (let j = 0; j < 10800 && mode === "run"; j++) tick(1 / 120);
+        if (Math.abs(predicted[4] - rider.time) > 0.001)
+          throw Error("Ghost timing drift");
         const result = [
           names[i],
           section.querySelector("h2")?.textContent,

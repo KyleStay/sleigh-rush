@@ -2,6 +2,8 @@
 
 [Play Sleigh Rush](https://kylestay.github.io/sleigh-rush/)
 
+Draw mode shows predicted rider poses along the entire course. Gold dots mark free flight, mint dots mark landings, and a red cross indicates a wipeout. Tap the ghost above the zoom controls to switch between the preview and collectible stars.
+
 Jump Lab starts with a ski jump. Draw a landing just below the gold flight path, then ride. If you miss, the editor returns to the jump. Pause and scrub through a ride to inspect a landing, or tap the speed control for quarter-speed playback. Select Edit here to draw at that spot. Hard hits and upside-down landings can throw Santa off the sled.
 
 Ride four snowy courses or build your own in My Snowpark. Santa starts at rest. Gravity alone drives the sled through 32 loops, 14 airborne flips, and four deep drops. Watch the live g-force meter and compare peak load and airtime at the finish.

@@ -450,3 +450,7 @@ section button:first-of-type {
     top: 18%;
   }
 }
+#zoom #ghost[aria-pressed="true"] {
+  color: #ffe08a;
+  background: #ffffff19;
+}

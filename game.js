@@ -76,20 +76,112 @@ let ghost = [],
   lowPoint = 0,
   editorCam = [0, 0],
   focus = null;
-function trace() {
+let showGhost = true,
+  previewPending = false,
+  lastPreview = 0;
+bind("ghost", "ghost", () => {
+  showGhost = !showGhost;
+  $("ghost").setAttribute("aria-pressed", showGhost);
+  if (showGhost) trace();
+});
+function trace(track = rails, origin = start) {
+  previewPending = false;
   ghost = [];
-  if (!rails.length) return;
-  let sim = release(rails, start);
-  for (let i = 0; i < 10800; i++) {
-    if (i % 6 === 0) ghost.push([sim.x, sim.y, sim.a, !!sim.edge, sim.time]);
-    advance(sim, rails, 1 / 120);
-    if (
+  if (!track.length || !showGhost) return;
+  const sim = release(track, origin);
+  const bottom =
+    track === rails
+      ? lowPoint
+      : track.reduce((m, e) => Math.max(m, e.y, e.v), origin[1]);
+  let idle = 0,
+    wasGrounded = !!sim.edge;
+  for (let i = 0; i < (level >= 4 ? 14400 : 21600); i++) {
+    const ground = !!sim.edge;
+    const landing = ground && !wasGrounded;
+    const done =
       sim.crash ||
-      sim.y > lowPoint + fallLimit ||
-      (i > 120 && Math.hypot(sim.vx, sim.vy) < 0.001)
-    )
-      break;
+      sim.y > bottom + fallLimit ||
+      idle > 120 ||
+      (finish &&
+        track === rails &&
+        Math.hypot(sim.x - finish[0], sim.y - finish[1]) < 14);
+    if (i % 3 === 0 || ground !== wasGrounded || done)
+      ghost.push([
+        sim.x,
+        sim.y,
+        sim.a,
+        ground,
+        sim.time,
+        sim.lean,
+        !!sim.crash,
+        landing,
+      ]);
+    if (done) break;
+    wasGrounded = ground;
+    advance(sim, track, 1 / 120);
+    idle = Math.hypot(sim.vx, sim.vy) < 0.01 ? idle + 1 : 0;
   }
+}
+function drawGhost() {
+  const gap = Math.max(65, 118 * z);
+  let last = start,
+    previousDot = null;
+  c.save();
+  for (const [x, y, a, ground, time, lean, crash, landing] of ghost) {
+    const sx = x * z + ox,
+      sy = y * z + oy;
+    const visible = sx >= -90 && sx <= W + 90 && sy >= -90 && sy <= H + 90;
+    if (!visible) {
+      if (
+        Math.hypot(x - last[0], y - last[1]) * z >=
+        gap * (landing ? 0.62 : 1)
+      )
+        last = [x, y];
+      continue;
+    }
+    if (
+      !ground &&
+      (!previousDot ||
+        Math.hypot(x - previousDot[0], y - previousDot[1]) * z >= 11)
+    ) {
+      dot(x, y, 2.8 / z, "#ffdf80");
+      previousDot = [x, y];
+    }
+    if (landing) dot(x, y, 5 / z, "#59ffcd");
+    if (crash) {
+      c.save();
+      c.translate(x, y);
+      c.scale(1 / z, 1 / z);
+      dot(0, 0, 11, "#eb3554");
+      path(
+        [
+          [-4, -4],
+          [4, 4],
+        ],
+        "white",
+        2.5,
+      );
+      path(
+        [
+          [-4, 4],
+          [4, -4],
+        ],
+        "white",
+        2.5,
+      );
+      c.restore();
+    }
+    if (
+      !crash &&
+      Math.hypot(x - last[0], y - last[1]) * z < gap * (landing ? 0.62 : 1)
+    )
+      continue;
+    last = [x, y];
+    c.globalAlpha = crash ? 0.66 : landing ? 0.56 : ground ? 0.34 : 0.43;
+    santa(x, y, a, time, "both", lean);
+    c.globalAlpha = 1;
+  }
+  c.restore();
 }
 function editHere() {
   const [x, y] = focus || [rider.x, rider.y];
@@ -178,8 +270,7 @@ function rebuild() {
     stars = [];
     finish = null;
   }
-  if (level >= 4 || historyBack.length || future.length) trace();
-  else ghost = [];
+  trace();
   total = stars.length;
   score = 0;
   particles = [];
@@ -505,7 +596,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>Draw a landing under the gold dots in Jump Lab. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>Ghosts preview your ride. Gold dots trace flight, green marks show landings and a red cross marks a crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -645,6 +736,7 @@ canvas.onpointerdown = (e) => {
   pointers.set(e.pointerId, s);
   if (pointers.size > 1) {
     if (gesture?.tool === "erase") undo(historyBack, future);
+    previewPending = true;
     gesture = { pinch: pinch() };
     draft = [];
     curve = null;
@@ -696,6 +788,7 @@ canvas.onpointermove = (e) => {
     draft = loopPoints(...draft[0], Math.max(30, dist(draft[0], p) / 2));
   if (g.tool === "curve" || g.tool === "line")
     draft = curve ? sample(...curve, p) : sample(draft[0], nearest(p));
+  if (g.tool === "erase" || draft.length > 1) previewPending = true;
   g.s = s;
   g.p = p;
 };
@@ -817,32 +910,20 @@ function draw(t) {
         ? -1
         : rider.time - (rider.switches[gate.trigger] ?? Infinity),
     );
-  if (mode === "edit" && ghost.length) {
-    c.save();
-    for (let i = 0; i < ghost.length; i++) {
-      let [x, y, a, grounded] = ghost[i];
-      if (grounded || x * z + ox < 0 || x * z + ox > W) continue;
-      dot(x, y, 3.5 / z, "#ffdf80");
-      if (i % 7 === 0) {
-        c.globalAlpha = 0.32;
-        santa(x, y, a, t);
-        c.globalAlpha = 1;
-      }
-    }
-    c.restore();
-  }
+  if (mode === "edit" && showGhost && ghost.length) drawGhost();
   if (draft.length > 1) {
     path(draft, "#ffda64", 7);
     for (let p of [draft[0], draft.at(-1)]) dot(...p, 7, "white");
   }
-  for (let [i, p] of stars.entries()) {
-    if (p.got || p[0] * z + ox > W + 20 || p[0] * z + ox < -20) continue;
-    let x = p[0],
-      y = p[1] + 3 * Math.sin(t * 3 + i);
-    glow(x, y, 32, "#ffcf4855");
-    star(x, y, 15);
-    dot(x - 3, y - 4, 2, "#fff8bf");
-  }
+  if (mode !== "edit" || !showGhost)
+    for (let [i, p] of stars.entries()) {
+      if (p.got || p[0] * z + ox > W + 20 || p[0] * z + ox < -20) continue;
+      let x = p[0],
+        y = p[1] + 3 * Math.sin(t * 3 + i);
+      glow(x, y, 32, "#ffcf4855");
+      star(x, y, 15);
+      dot(x - 3, y - 4, 2, "#fff8bf");
+    }
   if (finish) {
     let [x, y] = finish;
     path(
@@ -887,7 +968,7 @@ function draw(t) {
         "rider",
       );
     } else santa(rider.x, rider.y, rider.a, t, "both", rider.lean);
-  } else {
+  } else if (draft.length < 2) {
     c.fillStyle = "white";
     c.textAlign = "center";
     c.font = "26px Lilita";
@@ -940,8 +1021,26 @@ function frame(now) {
     view();
   }
   if (mode === "edit" && !dialog.open) edgeScroll(dt);
+  if (
+    mode === "edit" &&
+    showGhost &&
+    previewPending &&
+    now - lastPreview > (rails.length > 1500 ? 250 : 95)
+  ) {
+    lastPreview = now;
+    if (draft.length > 1) {
+      const origin = lines.length
+        ? start
+        : draft[0][0] < draft.at(-1)[0]
+          ? draft[0]
+          : draft.at(-1);
+      trace(railsFor([...lines, draft]), origin);
+    } else if (gesture?.tool === "erase") trace(railsFor(lines));
+    else trace();
+  }
   $("hint").hidden = !(
     mode === "edit" &&
+    showGhost &&
     level === 5 &&
     lines.length === 1 &&
     !gesture &&
