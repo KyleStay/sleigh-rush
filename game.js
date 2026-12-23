@@ -126,9 +126,11 @@ function trace(track = rails, origin = start) {
       ? lowPoint
       : track.reduce((m, e) => Math.max(m, e.y, e.v), origin[1]);
   let idle = 0,
-    wasGrounded = !!sim.edge;
+    wasGrounded = !!sim.edge,
+    rodeDraft = false;
   for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
     const ground = !!sim.edge;
+    if (ground && sim.edge.stroke === draft) rodeDraft = true;
     const landing = ground && !wasGrounded;
     const done =
       sim.crash ||
@@ -154,6 +156,7 @@ function trace(track = rails, origin = start) {
     advance(sim, track, 1 / 120);
     idle = Math.hypot(sim.vx, sim.vy) < 0.01 ? idle + 1 : 0;
   }
+  return rodeDraft && !sim.crash && idle <= 120;
 }
 function drawGhost() {
   const gap = Math.max(65, 118 * z);
@@ -797,7 +800,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. The mint section shows the landing or join. Finish with a short upward stroke. An orange tip and arrow show the takeoff.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Hold Space and drag to pan. Press P to play or pause. Esc returns to editing.</p>",
+    "<p>The magnet tests new strokes and adjusts rough landings. If a new bend causes a crash, mint marks the last working preview. Lift your finger to keep a safe section when possible, then draw from its end. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. The mint section shows the landing or join. Finish with a short upward stroke. An orange tip and arrow show the takeoff.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Hold Space and drag to pan. Press P to play or pause. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -1083,7 +1086,9 @@ canvas.onpointerup = (e) => {
         i ? sample(l[i - 1], p).slice(1) : [p],
       );
     }
-    const check = assist ? safeStroke(draft, lines, start, z, g.tool) : null;
+    const check = assist
+      ? safeStroke(draft, lines, start, z, g.tool, g.safeDraft)
+      : null;
     if (check?.changed) draft = check.stroke;
     remember();
     if (!lines.length) start = downhillStart(draft);
@@ -1099,7 +1104,8 @@ canvas.onpointerup = (e) => {
     lines.push(draft);
     rebuild();
     save();
-    if (check?.crash) say("Try a longer landing");
+    if (check?.trimmed) say("Kept the safe part. Draw from the new end.");
+    else if (check?.crash) say("Try a longer landing");
     else if (check?.missed) say("Draw closer to the flight path");
     else say("");
   }
@@ -1246,6 +1252,10 @@ function draw(t) {
   if (draft.length > 1) {
     const unsafe = assist && showGhost && !previewPending && ghost.at(-1)?.[6];
     path(draft, unsafe ? "#ff6280" : "#ffda64", 7);
+    if (unsafe && gesture?.safeDraft) {
+      path(gesture.safeDraft, "#78ffdc", 7);
+      dot(...gesture.safeDraft.at(-1), 5 / z, "#78ffdc");
+    }
     const split = takeoffs.get(draft);
     const approach = approaches.get(draft);
     if (!unsafe && approach) path(draft.slice(0, approach + 1), "#78ffdc", 7);
@@ -1381,7 +1391,11 @@ function frame(now) {
     lastPreview = now;
     if (draft.length > 1) {
       const origin = lines.length ? start : downhillStart(draft);
-      trace(railsFor([...lines, draft]), origin);
+      if (
+        trace(railsFor([...lines, draft]), origin) &&
+        gesture?.raw?.length > 1
+      )
+        gesture.safeDraft = draft;
     } else if (gesture?.tool === "erase") trace(railsFor(lines));
     else trace();
   }

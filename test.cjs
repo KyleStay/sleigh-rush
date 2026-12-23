@@ -116,6 +116,94 @@ const { pathToFileURL } = require("node:url");
     await receiver.waitForFunction(() => !sharedTrack && level === 5);
     assert.equal(await receiver.evaluate(() => snapshot()), prior);
     await receiver.close();
+    const savedShapes = await page.evaluate(() => {
+      load(4, true);
+      const shapes = [
+        [
+          [0, 0],
+          [70, 160],
+          [150, 270],
+          [260, 330],
+          [370, 330],
+          [440, 320],
+        ],
+        [
+          [0, 0],
+          [200, 130],
+          [300, 174],
+          [430, 180],
+          [520, 140],
+        ],
+        [
+          [0, 0],
+          [70, 130],
+          [160, 260],
+          [250, 320],
+          [350, 340],
+          [460, 300],
+          [540, 260],
+        ],
+        [
+          [0, 0],
+          [90, 110],
+          [170, 160],
+          [260, 170],
+          [330, 140],
+          [400, 160],
+          [480, 220],
+          [560, 245],
+        ],
+        [
+          [0, 0],
+          [300, 300],
+          [430, 430],
+        ],
+        [
+          [0, 0],
+          [120, 180],
+          [260, 280],
+          [400, 300],
+          [500, 300],
+          [520, 280],
+        ],
+      ];
+      let count = 0;
+      for (const [i, shape] of shapes.entries())
+        for (const sign of [1, -1]) {
+          const raw = shape.map(([x, y]) => [sign * x, y]);
+          const [x, y] = raw.at(-1);
+          const good = fittedStroke(raw, z);
+          const full = fittedStroke(
+            [...raw, i === 1 ? [x - sign * 45, y - 120] : [x, y - 200]],
+            z,
+          );
+          const simulate = (path) => testStroke(path, [], downhillStart(path));
+          if (simulate(good).crash || !simulate(full).crash)
+            throw Error("Bad crash fixture " + i);
+          const fixed = safeStroke(
+            full,
+            [],
+            [0, 0],
+            z,
+            "pencil",
+            sign > 0 ? good : undefined,
+          );
+          const result = simulate(fixed.stroke);
+          if (
+            !fixed.trimmed ||
+            result.crash ||
+            !result.used ||
+            result.stalled ||
+            (fixed.stroke !== good &&
+              !fixed.stroke.every((p, j) => p === full[j]))
+          )
+            throw Error("Lost shape " + i + " " + sign);
+          count++;
+        }
+      return count;
+    });
+    assert.equal(savedShapes, 12);
+    console.log("Verified safe trims", savedShapes);
     const turns = await page.evaluate(() => {
       load(4, true);
       const results = [1, -1].map((sign) => {
@@ -240,6 +328,35 @@ const { pathToFileURL } = require("node:url");
         type,
         touchPoints: x === undefined ? [] : [{ x, y, id: 0 }],
       });
+    await page.evaluate(() => load(4, true));
+    await gesture("touchStart", 40, 290);
+    await gesture("touchMove", 255, 505);
+    await gesture("touchMove", 348, 598);
+    await page.waitForFunction(() => gesture?.safeDraft);
+    await gesture("touchMove", 348, 455);
+    await page.waitForFunction(() => !previewPending && ghost.at(-1)[6]);
+    await gesture("touchEnd");
+    assert.ok(
+      await page.evaluate(
+        () =>
+          lines.length === 1 &&
+          !ghost.at(-1)[6] &&
+          historyBack.length === 1 &&
+          $("message").textContent.includes("safe part"),
+      ),
+    );
+    await page.tap("#undo");
+    assert.equal(await page.evaluate(() => lines.length), 0);
+    await page.tap("#redo");
+    await page.reload();
+    await page.evaluate(() => load(4));
+    assert.ok(
+      await page.evaluate(() => lines.length === 1 && !ghost.at(-1)[6]),
+    );
+    await page.evaluate(() => {
+      load(4, true);
+      load(5, true);
+    });
     const drawMiss = async () => {
       await gesture("touchStart", 95, 615);
       for (let i = 1; i <= 12; i++)

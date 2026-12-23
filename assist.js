@@ -327,20 +327,124 @@ function easeCatch(guide, path, zoom, shift = 0) {
   return out;
 }
 
-// Compare ordered samples as well as the release tangent. A safe straight
-// replacement should lose to a safe curve that follows the player's hand.
-function editCost(path, target, zoom) {
+// Compare the same distance fractions even when the two fits contain very
+// different numbers of points (especially around a tightly sampled lip).
+function profile(path, parts = 24) {
+  const lengths = [0];
+  for (let i = 1; i < path.length; i++)
+    lengths.push(lengths.at(-1) + dist(path[i - 1], path[i]));
+  let j = 1;
+  return Array.from({ length: parts + 1 }, (_, i) => {
+    const s = (lengths.at(-1) * i) / parts;
+    while (j < path.length - 1 && lengths[j] < s) j++;
+    const f = (s - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1);
+    return path[j - 1].map((v, k) => v + f * (path[j][k] - v));
+  });
+}
+function editCost(path, target, zoom, reference) {
   const angle = (p) => direction(p.at(-2), p.at(-1));
-  let cost = 90 * (1 - Math.cos(angle(path) - angle(target)));
-  cost +=
+  const samples = profile(path);
+  let cost =
+    90 * (1 - Math.cos(angle(path) - angle(target))) +
     30 *
-    (1 -
-      Math.cos(direction(path[0], path[1]) - direction(target[0], target[1])));
-  for (let i = 0; i <= 12; i++) {
-    const at = (p) => p[Math.round((i * (p.length - 1)) / 12)];
-    cost += (dist(at(path), at(target)) * zoom) / 13;
+      (1 -
+        Math.cos(
+          direction(path[0], path[1]) - direction(target[0], target[1]),
+        ));
+  let worst = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const error = dist(samples[i], reference[i]) * zoom;
+    worst = Math.max(worst, error);
+    cost += error / samples.length;
+    if (i)
+      cost +=
+        2 *
+        (1 -
+          Math.cos(
+            direction(samples[i - 1], samples[i]) -
+              direction(reference[i - 1], reference[i]),
+          ));
   }
-  return cost + dist(path.at(-1), target.at(-1)) * zoom * 0.6;
+  return cost + worst * 0.35 + dist(path.at(-1), target.at(-1)) * zoom * 0.6;
+}
+
+// A tail can hit Santa long after he has left the rail. Test the complete
+// flight for each cut. Safety is not monotone, so probe back from the end
+// before refining the furthest safe interval.
+function safePrefix(
+  stroke,
+  assess,
+  first,
+  preview,
+  zoom,
+  deadline,
+  requiredReturn,
+) {
+  const lengths = [0];
+  for (let i = 1; i < stroke.length; i++)
+    lengths.push(lengths.at(-1) + dist(stroke[i - 1], stroke[i]));
+  const total = lengths.at(-1);
+  let retained = 0,
+    best;
+  function tryPath(path, length) {
+    if (length <= retained || length * zoom < 12 || path.length < 2)
+      return false;
+    const result = assess(path);
+    if (!result.used || result.crash || result.stalled) return false;
+    // Preserve a turn already ridden before impact. A hook drawn after
+    // the crash should not disqualify the safe approach.
+    if (
+      first.returnTravel >= requiredReturn &&
+      result.returnTravel < requiredReturn
+    )
+      return false;
+    retained = length;
+    best = { stroke: path, changed: true, trimmed: true, crash: false };
+    return true;
+  }
+  if (preview && preview !== stroke) {
+    const size = preview.reduce(
+      (s, p, i) => (i ? s + dist(p, preview[i - 1]) : 0),
+      0,
+    );
+    if (size < total) tryPath(preview, size);
+  }
+  if (!first.used && !best && !first.impact) return;
+  const n = stroke.length;
+  const probes = new Set([n - 1]);
+  if (first.impact) {
+    let d = Infinity,
+      near;
+    for (let i = 1; i < n; i++) {
+      const delta = dist(stroke[i], first.impact);
+      if (delta < d) {
+        near = i;
+        d = delta;
+      }
+    }
+    if (d * zoom < 12) {
+      probes.add(near + 1);
+      probes.add(near);
+    }
+  }
+  for (let i = 1; i <= 16; i++) probes.add(Math.ceil(n * (1 - i / 17)));
+  let upper = n;
+  for (const count of [...probes].sort((a, b) => b - a)) {
+    if (count >= n || count < 2) continue;
+    if (lengths[count - 1] <= retained || performance.now() > deadline) break;
+    if (!tryPath(stroke.slice(0, count), lengths[count - 1])) {
+      upper = count;
+      continue;
+    }
+    let lo = count;
+    while (upper - lo > 1 && performance.now() < deadline) {
+      const mid = Math.floor((lo + upper) / 2);
+      if (tryPath(stroke.slice(0, mid), lengths[mid - 1])) lo = mid;
+      else upper = mid;
+    }
+    break;
+  }
+  return best;
 }
 
 // Evaluate a stroke with the same fixed timesteps, collisions, and switch
@@ -403,6 +507,7 @@ function testStroke(stroke, base, origin) {
   }
   return {
     crash: !!sim.crash,
+    impact: sim.crash && [sim.crash.x, sim.crash.y],
     stalled: idle > 120,
     lipDistance,
     returnTravel: Math.min(rightTravel, leftTravel),
@@ -412,7 +517,7 @@ function testStroke(stroke, base, origin) {
   };
 }
 
-function safeStroke(stroke, base, origin, zoom, kind) {
+function safeStroke(stroke, base, origin, zoom, kind, preview) {
   const assess = (path) =>
     testStroke(path, base, base.length ? origin : downhillStart(path));
   const first = assess(stroke);
@@ -443,6 +548,21 @@ function safeStroke(stroke, base, origin, zoom, kind) {
   const a = stroke[0],
     b = stroke.at(-1);
   const budget = performance.now() + 450;
+  const reference = profile(stroke);
+  const prefix =
+    first.crash && (kind === "pencil" || kind === "curve")
+      ? safePrefix(
+          stroke,
+          assess,
+          first,
+          preview,
+          zoom,
+          budget - 280,
+          requiredReturn,
+        )
+      : null;
+  // Keep a successful drawing intact ahead of large global corrections.
+  if (prefix) return prefix;
   function* alternatives() {
     if (kind === "loop") {
       const height = stroke.reduce((h, p) => Math.max(h, a[1] - p[1]), 0);
@@ -454,7 +574,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     }
     // Reduce waviness only in the traverse, leaving both the approach
     // and every sample of a deliberate takeoff intact.
-    if (split || turn) {
+    if (split || turn || first.crash) {
       let path = stroke;
       for (let pass = 0; pass < 24; pass++) {
         path = path.map((p, i) =>
@@ -573,7 +693,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     if (turn && returnSpan(candidate) < returnSpan(stroke) * 0.65) continue;
     if (entry && dist(candidate[0], a) > 0.01) continue;
     if (exit && dist(candidate.at(-1), b) > 0.01) continue;
-    let score = editCost(candidate, stroke, zoom);
+    let score = editCost(candidate, stroke, zoom, reference);
     if (split) {
       const delta = direction(candidate.at(-2), candidate.at(-1)) - split.angle;
       score +=
