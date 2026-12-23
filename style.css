@@ -480,8 +480,24 @@ section button:first-of-type {
   height: 36px;
   font-size: 14px;
 }
-#courseActions:has(#sandbox[hidden]):has(#restoreLevel[hidden]) {
-  display: none;
+#share {
+  width: 64px;
+  color: #85ffda;
+}
+#trackLink {
+  width: 100%;
+  font: inherit;
+  padding: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (max-width: 370px) {
+  #courseActions {
+    gap: 5px;
+  }
+  #courseActions :is(#restoreLevel, #sandbox) {
+    width: 94px;
+  }
 }
 #zoom #assist[aria-pressed="true"] {
   color: #77ffda;

@@ -20,6 +20,10 @@ Untracked falls continue for 16,000 world units below the lowest rail. Pause and
 
 Begin on a downhill slope. Drag to draw. Use the loop tool at the end of a flat runout and drag upward to set its height. Aim for an initial drop of at least three loop radii. Trace a curve with one drag. Lifting your finger commits the stroke, and the next drag adds a separate stroke. Hold near an edge to keep drawing beyond the screen. Pinch to zoom and pan, or use the hand tool. The flag tool sets Santa’s start. Track edits save in your browser. After editing a premade course or Jump Lab, tap **Reset level** to restore its track and start position. Undo is available until you leave the level. My Snowpark stays separate.
 
+## Sharing
+
+Select **Share** in the editor, then **Copy link** or the device share sheet. The URL contains a compressed snapshot of your course, including the start flag. No account or upload is required. Long links may be truncated by messaging apps. A shared track opens separately from local saves. Share again to keep changes to a shared copy.
+
 ## Marathon courses
 
 Select a course from the menu at the top of the game. Times assume an unedited course and normal playback.

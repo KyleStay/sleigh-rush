@@ -95,6 +95,27 @@ function fitTakeoff(pts, lengths, zoom, entry, split) {
   return out;
 }
 
+// Horizontal travel beyond both ends distinguishes a drawn return from
+// a backwards straight stroke. Ignore small hand tremors.
+function returnSpan(path) {
+  const a = path[0][0],
+    b = path.at(-1)[0];
+  let low = a,
+    high = a;
+  for (const [x] of path) {
+    low = Math.min(low, x);
+    high = Math.max(high, x);
+  }
+  return Math.max(high - Math.max(a, b), Math.min(a, b) - low);
+}
+function meetsFlight(path, angle, zoom) {
+  const p = path[0];
+  const q = path.find((v) => dist(p, v) * zoom >= 20) || path.at(-1);
+  return (
+    (q[0] - p[0]) * Math.cos(angle) + (q[1] - p[1]) * Math.sin(angle) >=
+    -5 / zoom
+  );
+}
 // Give each input sample equal weight per unit of distance, independent of
 // event rate, then fit a smooth piecewise cubic through the filtered knots.
 function fittedStroke(raw, zoom, entry, exit) {
@@ -108,7 +129,8 @@ function fittedStroke(raw, zoom, entry, exit) {
   if (len < 3 / zoom) return [a];
   const split = !exit && takeoffCorner(pts, lengths, zoom);
   if (split) return fitTakeoff(pts, lengths, zoom, entry, split);
-  const n = Math.max(1, Math.round((len * zoom) / 28)),
+  const spacing = returnSpan(pts) * zoom > 18 ? 14 : 28;
+  const n = Math.max(1, Math.round((len * zoom) / spacing)),
     knots = [a];
   let index = 1;
   function at(s) {
@@ -265,7 +287,7 @@ function landingStroke(guide, raw, zoom, exit) {
   const path = fittedStroke(raw, zoom, null, exit);
   // A drag away from the landing direction is a backwards drawing, not a
   // request for a hairpin at the contact point.
-  if ((raw.at(-1)[0] - raw[0][0]) * Math.cos(angle) * zoom < -8) return path;
+  if (!meetsFlight(raw, angle, zoom)) return path;
   return easeCatch(guide, path, zoom);
 }
 
@@ -330,6 +352,8 @@ function testStroke(stroke, base, origin) {
     length = 0,
     idle = 0,
     onLine = 0,
+    rightTravel = 0,
+    leftTravel = 0,
     lipDistance = Infinity,
     lip,
     landings = [],
@@ -347,15 +371,20 @@ function testStroke(stroke, base, origin) {
   }
   for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
     if (sim.edge?.stroke === stroke) {
-      if (!lip) {
-        const forward =
-          (sim.edge.tx * (stroke.at(-1)[0] - stroke[0][0]) +
-            sim.edge.ty * (stroke.at(-1)[1] - stroke[0][1])) *
-          sim.speed;
-        lip = forward >= 0 ? stroke.at(-1) : stroke[0];
+      // Rails are indexed left to right. Follow the actual contact face
+      // and signed speed, including a gravity-driven reversal on this rail.
+      if (sim.speed) {
+        const nextLip =
+          sim.edge.strokeDirection * sim.speed > 0 ? stroke.at(-1) : stroke[0];
+        if (nextLip !== lip) lipDistance = Infinity;
+        lip = nextLip;
       }
-      lipDistance = Math.min(lipDistance, dist([sim.x, sim.y], lip));
-      if (last) onLine += Math.hypot(sim.x - last[0], sim.y - last[1]);
+      if (lip) lipDistance = Math.min(lipDistance, dist([sim.x, sim.y], lip));
+      if (last) {
+        onLine += Math.hypot(sim.x - last[0], sim.y - last[1]);
+        rightTravel += Math.max(0, sim.x - last[0]);
+        leftTravel += Math.max(0, last[0] - sim.x);
+      }
       last = [sim.x, sim.y];
     } else last = null;
     if (!sim.edge && i % 3 === 0) {
@@ -376,6 +405,7 @@ function testStroke(stroke, base, origin) {
     crash: !!sim.crash,
     stalled: idle > 120,
     lipDistance,
+    returnTravel: Math.min(rightTravel, leftTravel),
     used: onLine >= need && need > 0,
     landings,
     loops: sim.loops,
@@ -384,9 +414,13 @@ function testStroke(stroke, base, origin) {
 
 function safeStroke(stroke, base, origin, zoom, kind) {
   const assess = (path) =>
-    testStroke(path, base, base.length ? origin : leftEnd(path));
+    testStroke(path, base, base.length ? origin : downhillStart(path));
   const first = assess(stroke);
   const split = takeoffs.get(stroke);
+  const turn = kind === "pencil" && returnSpan(stroke) * zoom > 18;
+  const requiredReturn = turn
+    ? Math.min(20 / zoom, returnSpan(stroke) * 0.4)
+    : 0;
   const keep = {
     stroke,
     changed: false,
@@ -396,6 +430,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
   if (
     !first.crash &&
     first.used &&
+    first.returnTravel >= requiredReturn &&
     (!split || first.lipDistance * zoom < 8) &&
     !first.stalled &&
     (kind !== "loop" || first.loops)
@@ -419,11 +454,11 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     }
     // Reduce waviness only in the traverse, leaving both the approach
     // and every sample of a deliberate takeoff intact.
-    if (split) {
+    if (split || turn) {
       let path = stroke;
       for (let pass = 0; pass < 24; pass++) {
         path = path.map((p, i) =>
-          i < 3 || i >= split.knee - 2
+          i < 3 || i >= (split?.knee ?? path.length - 1) - 2
             ? p
             : p.map((v, j) => (path[i - 2][j] + 2 * v + path[i + 2][j]) / 4),
         );
@@ -485,7 +520,11 @@ function safeStroke(stroke, base, origin, zoom, kind) {
       const forward = (q) =>
         (q[0] - p[0]) * Math.cos(guide.angle) +
         (q[1] - p[1]) * Math.sin(guide.angle);
-      const reverse = (a[0] - b[0]) * Math.cos(guide.angle) > 0;
+      const reverse = turn
+        ? !meetsFlight(stroke, guide.angle, zoom) ||
+          (meetsFlight([...stroke].reverse(), guide.angle, zoom) &&
+            dist(b, p) < dist(a, p))
+        : (a[0] - b[0]) * Math.cos(guide.angle) > 0;
       const end = reverse ? a : b;
       const raw = reverse ? [...stroke].reverse() : stroke;
       // Preserve the entire outgoing curve, including bends back over itself.
@@ -531,6 +570,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     cost = Infinity;
   for (const candidate of alternatives()) {
     if (candidate.length < 2) continue;
+    if (turn && returnSpan(candidate) < returnSpan(stroke) * 0.65) continue;
     if (entry && dist(candidate[0], a) > 0.01) continue;
     if (exit && dist(candidate.at(-1), b) > 0.01) continue;
     let score = editCost(candidate, stroke, zoom);
@@ -549,6 +589,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
       !result.crash &&
       !result.stalled &&
       result.used &&
+      result.returnTravel >= requiredReturn &&
       (kind !== "loop" || result.loops > first.loops)
     ) {
       best = { stroke: candidate, changed: true, crash: false };
@@ -561,6 +602,11 @@ function safeStroke(stroke, base, origin, zoom, kind) {
     return keep;
   return best || keep;
 }
-function leftEnd(path) {
-  return path[0][0] < path.at(-1)[0] ? path[0] : path.at(-1);
+function downhillStart(path) {
+  const a = path[0],
+    b = path.at(-1);
+  const fromStart = path[1][1] > a[1],
+    fromEnd = path.at(-2)[1] > b[1];
+  if (fromStart !== fromEnd) return fromStart ? a : b;
+  return a[1] <= b[1] ? a : b;
 }

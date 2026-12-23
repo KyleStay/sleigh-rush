@@ -305,7 +305,9 @@ function confirmReset() {
   );
 }
 $("restoreLevel").onclick = confirmReset;
+$("share").onclick = shareTrack;
 function save() {
+  if (sharedTrack) return;
   try {
     if (pristine()) localStorage.removeItem("rush" + level);
     else localStorage.setItem("rush" + level, snapshot());
@@ -433,7 +435,10 @@ function undo(a, b) {
   b.push(snapshot());
   restore(a.pop());
 }
-function load(i, fresh = false) {
+function load(i, fresh = false, incoming = null) {
+  sharedTrack = !!incoming;
+  if (!incoming && location.hash.startsWith("#track="))
+    history.replaceState(null, "", location.href.split("#")[0]);
   pointers.clear();
   select("pencil");
   level = (i + names.length) % names.length;
@@ -453,7 +458,11 @@ function load(i, fresh = false) {
     data = localStorage.getItem("rush" + level);
   } catch {}
   let warning = "";
-  if (data && !fresh) {
+  if (incoming) {
+    readTrack(JSON.stringify(incoming));
+    cam = start.slice();
+    warning = "Shared copy. Share again to keep edits.";
+  } else if (data && !fresh) {
     try {
       readTrack(data);
     } catch {
@@ -467,9 +476,17 @@ function load(i, fresh = false) {
   }
   rebuild();
   if (fresh) save();
-  $("course").innerHTML = names[level] + icon("chevron-down");
+  $("course").innerHTML =
+    (sharedTrack ? "Shared track" : names[level]) + icon("chevron-down");
   background(level);
   view();
+  if (
+    incoming &&
+    ghost.find((q) => Math.abs(q[0] - start[0]) > 1)?.[0] < start[0]
+  ) {
+    cam[0] -= (W * 0.64) / z;
+    view();
+  }
   say(warning);
 }
 function view() {
@@ -480,7 +497,7 @@ function view() {
     z = Math.min(W / (W < H ? 640 : 900), H / 790) / (rider?.scale || 1);
   else z *= zoom;
 
-  ox = W * (editing ? 0.18 : 0.43) - cam[0] * z;
+  ox = W * (editing ? 0.18 : 0.5) - cam[0] * z;
   oy = H * (editing ? (W < H ? 0.405 : 0.31) : 0.52) - cam[1] * z;
   $("home").textContent = Math.round(zoom * 100) + "%";
 }
@@ -510,6 +527,7 @@ function update() {
   $("score").hidden = edit || sandbox();
   $("reset").hidden = $("speed").hidden = edit;
   $("here").hidden = mode !== "pause";
+  $("share").hidden = !edit;
   $("sandbox").hidden = !edit || level === 5;
   $("restoreLevel").hidden = !edit || level === 4 || pristine();
   $("progress").hidden = edit || !finish;
@@ -617,7 +635,7 @@ function end(win) {
   try {
     let key = "best-" + level + "-" + total;
     best = Math.max(score, Number(localStorage.getItem(key)));
-    if (win) localStorage.setItem(key, best);
+    if (win && !sharedTrack) localStorage.setItem(key, best);
   } catch {}
   mode = "pause";
   update();
@@ -650,6 +668,31 @@ function end(win) {
       ["Edit track", stop],
     ],
   );
+}
+// Forecast a short stretch of the real course. Looking along the tangent
+// alone sends the camera past the apex of a hairpin or rollback.
+function followRide(r, dt) {
+  if (!r.lookUntil || r.time >= r.lookUntil) {
+    const future = { ...r };
+    for (let i = 0; i < 30 && !future.crash; i++)
+      advance(future, rails, 1 / 120);
+    r.lookX = future.x - r.x;
+    r.lookY = future.y - r.y;
+    r.lookUntil = r.time + 0.05;
+  }
+  const width = W / z,
+    height = H / z;
+  for (const [axis, pos, lead, span] of [
+    [0, r.x, r.lookX, width],
+    [1, r.y, r.lookY, height],
+  ]) {
+    const aim = pos + Math.max(-span * 0.24, Math.min(span * 0.24, lead));
+    cam[axis] += (aim - cam[axis]) * (1 - Math.exp(-dt * 9));
+    cam[axis] = Math.max(
+      pos - span * 0.22,
+      Math.min(pos + span * 0.22, cam[axis]),
+    );
+  }
 }
 function tick(dt) {
   let r = rider;
@@ -726,8 +769,7 @@ function tick(dt) {
             p[2] ? ["#fa4261", "#ffda66", "#70ffd5"][k % 3] : "#ffdf68",
           ]);
       }
-  cam[0] += (r.x + r.vx * 0.084 - cam[0]) * dt * 8;
-  cam[1] += (r.y + r.vy * 0.105 - cam[1]) * dt * 8;
+  followRide(r, dt);
   if (sandbox() && (r.y > lowPoint + fallLimit || r.time > 120)) {
     const site = recording.findLast((q) => q.edge) || recording[0];
     focus = [
@@ -1044,7 +1086,7 @@ canvas.onpointerup = (e) => {
     const check = assist ? safeStroke(draft, lines, start, z, g.tool) : null;
     if (check?.changed) draft = check.stroke;
     remember();
-    if (!lines.length) start = leftEnd(draft);
+    if (!lines.length) start = downhillStart(draft);
     if (g.catch && !g.exit && dist(g.raw[0], g.raw.at(-1)) * z < 12) {
       // Keep the end of a one-tap ramp reachable for the next stroke.
       const [x, y] = draft.at(-1),
@@ -1134,13 +1176,15 @@ function draw(t) {
       );
     }
   }
-  for (let i = 0; i < (W * H) / 5500; i++)
+  for (let i = 0; i < (W * H) / 5500; i++) {
+    const depth = 0.025 + (i % 4) * 0.022;
     dot(
-      (i * 197.73 + Math.sin(t + i) * 9 + W) % W,
-      (i * 173.6 + t * (9 + (i % 18))) % H,
+      (((i * 197.73 + Math.sin(t + i) * 9 - cam[0] * depth) % W) + W) % W,
+      (((i * 173.6 + t * (9 + (i % 18)) - cam[1] * depth) % H) + H) % H,
       0.6 + (i % 4) * 0.45,
       "#ffffff9c",
     );
+  }
   c.save();
   c.translate(ox, oy);
   c.scale(z, z);
@@ -1336,11 +1380,7 @@ function frame(now) {
   ) {
     lastPreview = now;
     if (draft.length > 1) {
-      const origin = lines.length
-        ? start
-        : draft[0][0] < draft.at(-1)[0]
-          ? draft[0]
-          : draft.at(-1);
+      const origin = lines.length ? start : downhillStart(draft);
       trace(railsFor([...lines, draft]), origin);
     } else if (gesture?.tool === "erase") trace(railsFor(lines));
     else trace();
@@ -1377,7 +1417,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 resize();
-load(5);
-draw(0);
-$("startup")?.remove();
-requestAnimationFrame(frame);
+window.addEventListener("hashchange", openTrackLink);
+openTrackLink().then(() => {
+  draw(0);
+  $("startup")?.remove();
+  requestAnimationFrame(frame);
+});

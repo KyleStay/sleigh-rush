@@ -17,6 +17,7 @@ function railsFor(lines) {
         length = Math.hypot(u - x, v - y);
       if (length < 1e-6) continue;
       const edge = {
+        strokeDirection: points === stroke ? 1 : -1,
         x,
         y,
         u,
@@ -54,6 +55,7 @@ function railsFor(lines) {
       ty: -e.ty,
       length: e.length,
       stroke: e.stroke,
+      strokeDirection: -e.strokeDirection,
       gate: e.gate,
       back: e,
     };

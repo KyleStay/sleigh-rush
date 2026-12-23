@@ -53,6 +53,101 @@ const { pathToFileURL } = require("node:url");
     assert.ok(await page.evaluate(() => mode === "pause"));
     await page.keyboard.press("Escape");
     await page.evaluate(() => load(5));
+    // Share the edited course through the UI, then visit it in a fresh
+    // context with its own saved track. Avoid the real system clipboard.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async (url) => (window.copied = url) },
+      });
+      lines.push([
+        [380.125, 215],
+        [440, 250],
+        [600, 290],
+      ]);
+      start = lines[0][10].slice(0, 2);
+      rebuild();
+    });
+    await page.click("#share");
+    await page.getByText("Copy link", { exact: true }).click();
+    const shared = await page.evaluate(() => ({
+      url: window.copied,
+      state: snapshot(),
+    }));
+    assert.match(shared.url, /#track=1\./);
+    const receiver = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    receiver.on("pageerror", (e) => errors.push(e));
+    const prior = JSON.stringify({
+      lines: [
+        [
+          [0, 0],
+          [101, 55],
+        ],
+      ],
+      start: [0, 0],
+    });
+    await receiver.addInitScript(
+      (value) => localStorage.setItem("rush5", value),
+      prior,
+    );
+    await receiver.goto(shared.url);
+    await receiver.waitForFunction(
+      () => typeof sharedTrack !== "undefined" && sharedTrack,
+    );
+    assert.equal(await receiver.evaluate(() => snapshot()), shared.state);
+    await receiver.evaluate(() => {
+      lines.pop();
+      rebuild();
+      save();
+    });
+    assert.equal(
+      await receiver.evaluate(() => localStorage.getItem("rush5")),
+      prior,
+    );
+    await receiver.evaluate(() => load(5));
+    assert.equal(await receiver.evaluate(() => snapshot()), prior);
+    await page.evaluate(() => load(0));
+    const courseURL = await page.evaluate(() => trackURL());
+    await receiver.goto(courseURL);
+    await receiver.waitForFunction(() => sharedTrack && level === 0);
+    assert.ok(await receiver.evaluate(() => pristine()));
+    await receiver.goto(page.url() + "#track=1.truncated");
+    await receiver.waitForFunction(() => !sharedTrack && level === 5);
+    assert.equal(await receiver.evaluate(() => snapshot()), prior);
+    await receiver.close();
+    const turns = await page.evaluate(() => {
+      load(4, true);
+      const results = [1, -1].map((sign) => {
+        const descent = Array.from({ length: 31 }, (_, i) => [
+          sign * i * 16,
+          430 * (1 - (1 - i / 30) ** 2),
+        ]);
+        const bend = Array.from({ length: 33 }, (_, i) => [
+          sign * (540 + 86 * Math.sin((Math.PI * i) / 32)),
+          344 + 86 * Math.cos((Math.PI * i) / 32),
+        ]);
+        const path = fittedStroke([...descent, ...bend], z);
+        const check = safeStroke(path, [], [0, 0], z, "pencil");
+        lines = [check.stroke];
+        start = downhillStart(lines[0]);
+        rebuild();
+        ride();
+        let anticipated = false;
+        for (let i = 0; i < 340; i++) {
+          tick(1 / 120);
+          if (rider.vx * sign > 0 && rider.lookX * sign < 0) anticipated = true;
+          if (rider.vx * sign < -100) break;
+        }
+        const turned =
+          anticipated && !rider.crash && !!rider.edge && rider.vx * sign < -100;
+        stop();
+        return turned;
+      });
+      load(5, true);
+      return results;
+    });
+    assert.deepEqual(turns, [true, true]);
     const ramps = await page.evaluate(() => {
       const guide = ghost.filter((q) => q[8])[10][8],
         [x, y] = guide.contact;
