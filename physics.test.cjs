@@ -102,3 +102,70 @@ for (let i = 0; i < 4; i++) {
   assert.ok(r.peak > 6 && r.peak < 14);
 }
 console.log("Gravity, energy, rollback, detachment and all 32 loops passed");
+
+// The same arch can carry a slow sled on top and a fast inverted one below.
+// Aim each ballistic trajectory at the apex after 50 ms.
+function catchAtOrigin(strokes, vx, vy, angle, seconds = 0.1) {
+  const track = railsFor(strokes),
+    t = 0.05;
+  const sled = release(track, [-vx * t, -vy * t + (G * t * t) / 2]);
+  Object.assign(sled, { vx, vy: vy - G * t, a: angle });
+  for (let i = 0; i < Math.round(seconds * 120); i++)
+    advance(sled, track, 1 / 120);
+  return sled;
+}
+const arch = Array.from({ length: 100 }, (_, i) => {
+  const x = 2 * i - 99;
+  return [x, (x * x) / 200 - 0.005];
+});
+for (const points of [arch, [...arch].reverse()]) {
+  const upper = catchAtOrigin([points], 120, 80, 0);
+  const lower = catchAtOrigin([points], -440, -70, Math.PI);
+  assert.ok(upper.edge?.tx > 0 && upper.load > 0 && !upper.crash);
+  assert.ok(lower.edge?.tx < 0 && lower.load > 0 && !lower.crash);
+  assert.ok(lower.x < -18 && lower.y > 0);
+  const slow = catchAtOrigin([points], -80, -70, Math.PI);
+  assert.ok(!slow.edge && slow.vy > 0 && slow.y > 0.8);
+}
+const floor = [
+    [-200, 0],
+    [200, 0],
+  ],
+  crossing = [
+    [-100, -100],
+    [100, 100],
+  ];
+for (const lines of [
+  [floor, crossing],
+  [crossing, floor],
+]) {
+  const landed = catchAtOrigin(lines, 250, 55, 0);
+  assert.equal(landed.edge.ty, 0);
+  const track = railsFor(lines),
+    sled = release(track, [-40, 0]);
+  sled.speed = 300;
+  for (let i = 0; i < 32; i++) advance(sled, track, 1 / 120);
+  assert.ok(sled.x > 35 && sled.y === 0 && !sled.crash);
+}
+// Make the top of a loop a separate stroke whose stored tangent runs the
+// opposite way. Crossing a vertical strand must not switch the sled to it.
+const loop = loopPoints(0, 0, 100),
+  a = Math.floor(loop.length * 0.35),
+  b = Math.floor(loop.length * 0.65);
+const split = railsFor([
+  [[-120, 0], ...loop.slice(0, a + 1)],
+  loop.slice(a, b + 1).reverse(),
+  [...loop.slice(b), [400, 0]],
+  [
+    [45, -260],
+    [45, 50],
+  ],
+]);
+const sled = release(split, [-90, 0]);
+sled.speed = 800;
+for (let i = 0; i < 135; i++) advance(sled, split, 1 / 120);
+assert.equal(sled.loops, 1);
+assert.ok(sled.x > 100 && !sled.crash && sled.air === 0);
+console.log(
+  "Two-sided catches, gravity release, crossing priority and split loop passed",
+);

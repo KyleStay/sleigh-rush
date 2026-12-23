@@ -39,17 +39,52 @@ function railsFor(lines) {
       prev = edge;
     }
   }
-  // Keep crossings independent. Only weld coincident stroke endpoints.
-  for (let e of rails)
-    if (!e.next) {
-      let next = rails.find(
-        (n) => !n.prev && n !== e && Math.hypot(n.x - e.u, n.y - e.v) < 0.01,
-      );
-      if (next) {
-        e.next = next;
-        next.prev = e;
+  // A face is oriented so the sled sits on its left (screen coordinates).
+  // Keep a single geometric edge in the spatial index and course metadata.
+  // Its reverse has the opposite normal and traverses the same stroke backwards.
+  for (const e of rails) {
+    e.back = {
+      x: e.u,
+      y: e.v,
+      u: e.x,
+      v: e.y,
+      tx: -e.tx,
+      ty: -e.ty,
+      length: e.length,
+      gate: e.gate,
+      back: e,
+    };
+  }
+  const ends = [];
+  for (const e of rails) {
+    e.back.next = e.prev?.back;
+    e.back.prev = e.next?.back;
+    if (!e.next) ends.push(e);
+    if (!e.prev) ends.push(e.back);
+  }
+  // Only join actual stroke ends. Inside a loop the connected path takes
+  // priority over every intersecting strand, including its own return path.
+  for (const e of ends) {
+    if (e.next) continue;
+    let next,
+      alignment = -Infinity;
+    for (const other of ends) {
+      if (other === e || other.next || other === e.back) continue;
+      const n = other.back;
+      if (Math.hypot(n.x - e.u, n.y - e.v) >= 0.01) continue;
+      const dot = e.tx * n.tx + e.ty * n.ty;
+      if (dot > alignment) {
+        next = n;
+        alignment = dot;
       }
     }
+    if (next) {
+      e.next = next;
+      next.prev = e;
+      next.back.next = e.back;
+      e.back.prev = next.back;
+    }
+  }
   for (let e of rails) {
     // Kinks are discrete collisions, so omit them from smooth curvature.
     const smooth = (q) => q && e.tx * q.tx + e.ty * q.ty >= Math.cos(0.14);
@@ -63,6 +98,7 @@ function railsFor(lines) {
       turn /
       (e.length + (e.prev ? p.length / 2 : 0) + (e.next ? n.length / 2 : 0));
   }
+  for (const e of rails) e.back.curve = -e.curve;
   return rails;
 }
 function release(rails, [x, y]) {
@@ -86,14 +122,15 @@ function release(rails, [x, y]) {
     lean: 0,
     leanRate: 0,
   };
-  for (const e of rails) {
+  for (const edge of rails) {
+    // At rest start on the face that supports gravity, regardless of pen direction.
+    const e = edge.tx < 0 ? edge.back : edge;
     if (e.gate) continue;
     const s = (x - e.x) * e.tx + (y - e.y) * e.ty;
     if (
       s >= -1e-6 &&
       s <= e.length + 1e-6 &&
-      Math.abs((x - e.x) * e.ty - (y - e.y) * e.tx) < 1e-5 &&
-      e.tx >= 0
+      Math.abs((x - e.x) * e.ty - (y - e.y) * e.tx) < 1e-5
     ) {
       r.edge = e;
       r.s = s;
@@ -104,12 +141,13 @@ function release(rails, [x, y]) {
   }
   return r;
 }
-// Exact ballistic intersection with each finite, one-sided rail. Capture only
-// the inward normal impulse on landing, leaving tangential velocity intact.
+// Test the two roots of the ballistic intersection. The derivative at a root
+// selects the approached face. Absorb only the velocity normal to the surface.
 function fly(r, rails, dt) {
   let best = dt,
     hit,
-    offset;
+    offset,
+    alignment = -Infinity;
   const x2 = r.x + r.vx * dt;
   for (
     let k = Math.floor(Math.min(r.x, x2) / 128);
@@ -123,20 +161,34 @@ function fly(r, rails, dt) {
         c = (r.y - e.y) * e.tx - (r.x - e.x) * e.ty;
       let disc = b * b - 4 * a * c;
       if (disc <= 0) continue;
-      let t =
-        Math.abs(a) < 1e-10
-          ? b > 0
-            ? -c / b
-            : Infinity
-          : (-b + Math.sqrt(disc)) / (2 * a);
-      if (t <= 1e-8 || t > best) continue;
-      let s =
-        (r.x + r.vx * t - e.x) * e.tx +
-        (r.y + r.vy * t + (G * t * t) / 2 - e.y) * e.ty;
-      if (s >= -1e-6 && s <= e.length + 1e-6) {
+      const root = Math.sqrt(disc);
+      for (const sign of [1, -1]) {
+        // Use the conjugate form when b and the signed root nearly cancel.
+        const t =
+          sign * b > 0
+            ? (-2 * c) / (b + sign * root)
+            : a === 0
+              ? Infinity
+              : (-b + sign * root) / (2 * a);
+        if (t <= 1e-8 || t > dt || t > best + 1e-8) continue;
+        const face = sign > 0 ? e : e.back;
+        const s =
+          (r.x + r.vx * t - face.x) * face.tx +
+          (r.y + r.vy * t + (G * t * t) / 2 - face.y) * face.ty;
+        if (s < -1e-6 || s > face.length + 1e-6) continue;
+        // A simultaneous crossing is not two successive collisions. Favor
+        // a runner-side landing and the smallest change of travel direction.
+        const angle = r.a + r.spin * t;
+        const along = Math.abs(r.vx * face.tx + (r.vy + G * t) * face.ty);
+        const match =
+          Math.cos(angle) * face.tx +
+          Math.sin(angle) * face.ty +
+          along / (Math.hypot(r.vx, r.vy + G * t) || 1);
+        if (hit && Math.abs(t - best) <= 1e-8 && match <= alignment) continue;
         best = t;
-        hit = e;
+        hit = face;
         offset = s;
+        alignment = match;
       }
     }
   r.x += r.vx * best;
@@ -163,6 +215,9 @@ function fly(r, rails, dt) {
     r.speed = r.vx * hit.tx + r.vy * hit.ty;
     r.vx = r.speed * hit.tx;
     r.vy = r.speed * hit.ty;
+    // Contact cannot pull Santa onto a ceiling. If the curvature cannot
+    // sustain this face, leave immediately without snapping the pose to it.
+    if (hit.tx - (r.speed * r.speed * hit.curve) / G < -1e-7) r.edge = null;
   }
   return dt - best;
 }
