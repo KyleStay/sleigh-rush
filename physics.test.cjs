@@ -67,19 +67,38 @@ for (let i = 0; i < 4; i++) {
   const rails = railsFor(generate(i)),
     r = release(rails, [0, 0]);
   assert.equal(r.vx, 0);
-  let previous = 0;
-  for (let j = 0; j < 4000 && r.x < rails.at(-1).u - 5; j++) {
+  let previous = 0,
+    maxLean = 0,
+    longestFall = 0;
+  const crossed = new Set();
+
+  for (let j = 0; j < 10800 && r.x < rails.at(-1).u - 5; j++) {
     const air = r.air;
     advance(r, rails, 1 / 120);
+    maxLean = Math.max(maxLean, r.lean);
+    longestFall = Math.max(longestFall, r.flight);
+    if (r.edge?.gate) crossed.add(r.edge.gate.trigger);
     let energy = (r.vx * r.vx + r.vy * r.vy) / 2 - G * r.y;
     assert.ok(energy - previous < 0.00001);
     if (air === r.air) assert.ok(Math.abs(energy - previous) < 0.00001);
     previous = energy;
   }
   assert.ok(r.x >= rails.at(-1).u - 5);
-  assert.equal(r.loops, [3, 4, 5, 7][i]);
+  assert.equal(r.loops, [6, 7, 8, 11][i]);
   assert.ok(!r.crash);
-  assert.equal(r.flips, i < 2 ? 1 : 2);
-  assert.ok(r.peak > 6 && r.peak < 9);
+  assert.ok(maxLean > 0.62 && maxLean < 1);
+  assert.ok(longestFall > 1.8);
+  assert.equal(crossed.size, i + 3);
+  assert.equal(Object.keys(r.switches).length, i + 3);
+  // Start beyond the switch and verify the open bridge cannot support a rider.
+  const gate = rails.gates[0];
+  const lip = gate.trigger + gate.span;
+  const bypass = release(rails, [lip - 50, gate.y]);
+  bypass.speed = 200;
+  for (let j = 0; j < 60; j++) advance(bypass, rails, 1 / 120);
+  assert.ok(!bypass.edge && bypass.y > gate.y + 20);
+
+  assert.equal(r.flips, [2, 3, 4, 5][i]);
+  assert.ok(r.peak > 6 && r.peak < 14);
 }
-console.log("Gravity, energy, rollback, detachment and all 19 loops passed");
+console.log("Gravity, energy, rollback, detachment and all 32 loops passed");

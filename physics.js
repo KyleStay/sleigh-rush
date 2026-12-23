@@ -2,9 +2,13 @@
 const G = 760;
 function railsFor(lines) {
   const rails = [];
+  rails.gates = [];
+  rails.bins = new Map();
   for (const stroke of lines) {
     const points =
       stroke.at(-1)[0] < stroke[0][0] ? [...stroke].reverse() : stroke;
+    const gate = stroke[0][2];
+    if (gate) rails.gates.push(gate);
     let prev;
     for (let i = 1; i < points.length; i++) {
       let [x, y] = points[i - 1],
@@ -17,12 +21,21 @@ function railsFor(lines) {
         u,
         v,
         length,
+        gate,
         tx: (u - x) / length,
         ty: (v - y) / length,
         prev,
       };
       if (prev) prev.next = edge;
       rails.push(edge);
+      for (
+        let k = Math.floor(Math.min(x, u) / 128);
+        k <= Math.floor(Math.max(x, u) / 128);
+        k++
+      ) {
+        if (!rails.bins.has(k)) rails.bins.set(k, []);
+        rails.bins.get(k).push(edge);
+      }
       prev = edge;
     }
   }
@@ -69,8 +82,12 @@ function release(rails, [x, y]) {
     idle: 0,
     turn: 0,
     loops: 0,
+    switches: {},
+    lean: 0,
+    leanRate: 0,
   };
   for (const e of rails) {
+    if (e.gate) continue;
     const s = (x - e.x) * e.tx + (y - e.y) * e.ty;
     if (
       s >= -1e-6 &&
@@ -93,28 +110,35 @@ function fly(r, rails, dt) {
   let best = dt,
     hit,
     offset;
-  for (const e of rails) {
-    let a = (G * e.tx) / 2,
-      b = r.vy * e.tx - r.vx * e.ty,
-      c = (r.y - e.y) * e.tx - (r.x - e.x) * e.ty;
-    let disc = b * b - 4 * a * c;
-    if (disc <= 0) continue;
-    let t =
-      Math.abs(a) < 1e-10
-        ? b > 0
-          ? -c / b
-          : Infinity
-        : (-b + Math.sqrt(disc)) / (2 * a);
-    if (t <= 1e-8 || t > best) continue;
-    let s =
-      (r.x + r.vx * t - e.x) * e.tx +
-      (r.y + r.vy * t + (G * t * t) / 2 - e.y) * e.ty;
-    if (s >= -1e-6 && s <= e.length + 1e-6) {
-      best = t;
-      hit = e;
-      offset = s;
+  const x2 = r.x + r.vx * dt;
+  for (
+    let k = Math.floor(Math.min(r.x, x2) / 128);
+    k <= Math.floor(Math.max(r.x, x2) / 128);
+    k++
+  )
+    for (const e of rails.bins.get(k) || []) {
+      if (!solid(e, r)) continue;
+      let a = (G * e.tx) / 2,
+        b = r.vy * e.tx - r.vx * e.ty,
+        c = (r.y - e.y) * e.tx - (r.x - e.x) * e.ty;
+      let disc = b * b - 4 * a * c;
+      if (disc <= 0) continue;
+      let t =
+        Math.abs(a) < 1e-10
+          ? b > 0
+            ? -c / b
+            : Infinity
+          : (-b + Math.sqrt(disc)) / (2 * a);
+      if (t <= 1e-8 || t > best) continue;
+      let s =
+        (r.x + r.vx * t - e.x) * e.tx +
+        (r.y + r.vy * t + (G * t * t) / 2 - e.y) * e.ty;
+      if (s >= -1e-6 && s <= e.length + 1e-6) {
+        best = t;
+        hit = e;
+        offset = s;
+      }
     }
-  }
   r.x += r.vx * best;
   r.y += r.vy * best + (G * best * best) / 2;
   r.vy += G * best;
@@ -154,7 +178,22 @@ function wipeout(r) {
       spin: r.spin - r.vx / 70,
     };
 }
+const bridgeDelay = 0.94;
+function solid(e, r) {
+  return !e.gate || r.time - r.switches[e.gate.trigger] >= bridgeDelay;
+}
 function advance(r, rails, dt) {
+  const stepTime = dt;
+  if (!r.detached)
+    for (const gate of rails.gates) {
+      if (
+        r.switches[gate.trigger] === undefined &&
+        r.edge &&
+        Math.abs(r.y - gate.y) < 10 &&
+        Math.abs(r.x - gate.trigger) < 24
+      )
+        r.switches = { ...r.switches, [gate.trigger]: r.time };
+    }
   r.time += dt;
   // The separated rider keeps his incoming velocity and can land independently.
   if (r.crash) {
@@ -214,6 +253,7 @@ function advance(r, rails, dt) {
     dt -= t;
     if (t === exit) {
       r.edge = dir > 0 ? e.next : e.prev;
+      if (r.edge && !solid(r.edge, r)) r.edge = null;
       if (r.edge) {
         const n = r.edge;
         r.s = dir > 0 ? 0 : n.length;
@@ -246,6 +286,11 @@ function advance(r, rails, dt) {
       }
     }
   }
+  // Spring-damped hip rotation responds to support force without feeding
+  // energy back into the sled. Keep its state in the replay snapshots.
+  const tuck = Math.max(-0.11, Math.min(0.91, (r.load - 1) * 0.155));
+  r.leanRate += ((tuck - r.lean) * 360 - r.leanRate * 29) * stepTime;
+  r.lean += r.leanRate * stepTime;
   let target = r.edge ? Math.atan2(r.edge.ty, r.edge.tx) : r.a;
   let delta = Math.atan2(Math.sin(target - r.a), Math.cos(target - r.a));
   r.a += delta;

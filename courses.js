@@ -19,10 +19,91 @@ function generate(i) {
     return [points];
   }
   const courses = [
-    [355, 0.78, 116, "jump", 102, 128],
-    [465, 1.06, 164, 119, "big", 150, 107],
-    [515, 0.92, "jump", 122, 172, "big", 135, 180, 126],
-    [620, 1.17, 204, 151, 186, "big", 134, 214, "jump", 165, 133],
+    [
+      355,
+      0.78,
+      116,
+      "domino",
+      "jump",
+      102,
+      128,
+      "wave",
+      "ball",
+      "drop",
+      0.31,
+      "bell",
+      0.23,
+      "big",
+      0.35,
+    ],
+    [
+      465,
+      1.06,
+      164,
+      119,
+      "ball",
+      "big",
+      150,
+      107,
+      "domino",
+      "wave",
+      "double",
+      0.29,
+      "bell",
+      "deep",
+      0.33,
+      0.25,
+      "ball",
+    ],
+    [
+      515,
+      0.92,
+      "jump",
+      "bell",
+      122,
+      172,
+      "domino",
+      "big",
+      135,
+      180,
+      126,
+      "ball",
+      "drop",
+      0.33,
+      "wave",
+      "domino",
+      "double",
+      0.24,
+      0.31,
+      "bell",
+    ],
+    [
+      620,
+      1.17,
+      204,
+      151,
+      186,
+      "domino",
+      "big",
+      134,
+      214,
+      "ball",
+      "jump",
+      165,
+      133,
+      "bell",
+      "wave",
+      "double",
+      0.29,
+      "domino",
+      "deep",
+      0.35,
+      0.26,
+      "ball",
+      "big",
+      "bell",
+      0.31,
+    ],
   ];
   const [depth, slope, ...features] = courses[i];
   const out = [[]];
@@ -36,14 +117,14 @@ function generate(i) {
   function line(u, v) {
     const X = x,
       Y = y,
-      n = Math.ceil(Math.hypot(u - x, v - y) / 4);
+      n = Math.ceil(Math.hypot(u - x, v - y) / 9);
     for (let j = 1; j <= n; j++)
       point(X + ((u - X) * j) / n, Y + ((v - Y) * j) / n);
   }
   function arc(radius, from, to) {
     const X = x,
       Y = y,
-      n = Math.ceil((radius * Math.abs(to - from)) / 3);
+      n = Math.ceil((Math.abs(radius) * Math.abs(to - from)) / 3);
     for (let j = 1; j <= n; j++) {
       const a = from + ((to - from) * j) / n;
       point(
@@ -58,35 +139,74 @@ function generate(i) {
   const fall = depth - valley * (1 - Math.cos(slope));
   line(fall / Math.tan(slope), fall);
   arc(valley, slope, 0);
+
+  let loss = 0;
   for (const feature of features) {
+    const head = y - loss;
+    const speed = Math.sqrt(2 * G * head);
     line(x + 160, y);
     if (typeof feature === "number") {
-      for (const p of loopPoints(x, y, feature).slice(1)) point(...p);
+      for (const p of loopPoints(
+        x,
+        y,
+        feature < 1 ? head * feature : feature,
+      ).slice(1))
+        point(...p);
       line(x + 185, y);
+    } else if (["ball", "domino", "bell"].includes(feature)) {
+      // A pressure plate releases a chain that closes the gap ahead.
+      const gate = {
+        kind: feature,
+        trigger: x,
+        y,
+        span: speed * 1.12,
+        width: Math.max(245, speed * 0.33),
+      };
+      line(x + gate.span, y);
+      out.push([[x, y, gate]]);
+      line(x + gate.width, y);
+      out.push([[x, y]]);
+      line(x + 180, y);
+    } else if (feature === "wave") {
+      // A wide convex crown leaves just enough positive support at the crest.
+      const a = 0.71;
+      arc(head * 0.49, 0, -a);
+      arc(-head * 2.48, -a, a);
+      arc(head * 0.49, a, 0);
     } else {
-      // Symmetric takeoff and landing, separated by the natural flight range.
-      const angle = feature === "big" ? 0.86 : 0.54,
-        // Pick a radius whose launch angular velocity gives one rotation
-        // between the two ramp tangents during unpowered flight.
-        r =
-          (4 * y * Math.sin(angle)) /
-          (2 * Math.PI -
+      const plunge = feature === "deep" || feature === "drop";
+      const angle = plunge ? 0 : feature === "big" ? 0.86 : 0.54;
+      const turns = feature === "double" ? 2 : 1;
+      let takeoff = 0;
+      if (angle) {
+        const radius =
+          (4 * head * Math.sin(angle)) /
+          (2 * Math.PI * turns -
             2 * angle +
             4 * (1 - Math.cos(angle)) * Math.sin(angle));
-      arc(r, 0, -angle);
-      const takeoff = angle - angle / (2 * Math.ceil((r * angle) / 3));
-      const range = 2 * y * Math.sin(2 * takeoff);
+        arc(radius, 0, -angle);
+        takeoff = angle - angle / (2 * Math.ceil((radius * angle) / 3));
+      }
+      const v = Math.sqrt(2 * G * (y - loss)),
+        vx = v * Math.cos(takeoff),
+        up = v * Math.sin(takeoff);
+      const drop = plunge ? (feature === "deep" ? 2700 : 1450) : 0;
+      const down = Math.sqrt(up * up + 2 * G * drop);
+      const range = (vx * (up + down)) / G;
+      // Intersect a shallow catch ramp just before its curved runout.
+      const catchAngle = Math.atan2(down, vx) - 0.032;
+      const X = x + range,
+        Y = y + drop;
+      const offset = Math.min(8, (0.02 * vx * vx) / G);
       out.push([]);
-      point(
-        x + range - 10,
-        y - 10 * Math.tan(takeoff - 0.01) + (out.length > 2 ? 2 : 0.01),
-      );
-      line(x + 10, y + 10 * Math.tan(takeoff - 0.01));
-      arc(r, angle, 0);
+      point(X - offset, Y - offset * Math.tan(catchAngle));
+      line(X + offset, Y + offset * Math.tan(catchAngle));
+      loss += (Y - loss) * Math.sin(0.032) ** 2;
+      arc((Y - loss) * 0.49, catchAngle, 0);
     }
   }
   line(x + 210, y);
-  arc(depth * 0.91, 0, -1.04);
+  arc((y - loss) * 0.91, 0, -1.04);
   line(x + 75, y - 75 * Math.tan(1.04));
   return out;
 }

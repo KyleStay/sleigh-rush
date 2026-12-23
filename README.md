@@ -4,7 +4,11 @@
 
 Jump Lab starts with a ski jump. Draw a landing just below the gold flight path, then ride. If you miss, the editor returns to the jump. Pause and scrub through a ride to inspect a landing, or tap the speed control for quarter-speed playback. Select Edit here to draw at that spot. Hard hits and upside-down landings can throw Santa off the sled.
 
-Ride four snowy courses or build your own in My Snowpark. Santa starts at rest. Gravity alone drives the sled through 19 loops and six jumps. Watch the live g-force meter and compare peak load and airtime at the finish.
+Ride four snowy courses or build your own in My Snowpark. Santa starts at rest. Gravity alone drives the sled through 32 loops, 14 airborne flips, and four deep drops. Watch the live g-force meter and compare peak load and airtime at the finish.
+
+In the four sample courses, ride over pressure plates to start the toy machinery. Domino presents, snowballs, and swinging bells release counterweights that lift, extend, or swing bridges into place. The mechanisms use timed animation. Their track only becomes solid after deployment, so they cannot push the sled. Scrubbing rewinds the mechanisms and Santa’s spring-damped forward lean.
+
+Untracked falls continue for 16,000 world units below the lowest rail. Pause and choose Edit here to draw a catch ramp.
 
 Begin on a downhill slope. Drag to draw. Use the loop tool at the end of a flat runout and drag upward to set its height. Aim for an initial drop of at least three loop radii. For a curve, drag between endpoints and then drag again to shape the bend. Hold near an edge to keep drawing beyond the screen. Pinch to zoom and pan, or use the hand tool. The flag tool sets Santa’s start. Track edits save in your browser. The trash menu can restore a premade course.
 

@@ -27,6 +27,15 @@ const { pathToFileURL } = require("node:url");
     assert.ok(await page.evaluate(() => rider.time < 0.1));
     await page.tap("#here");
     assert.ok(await page.evaluate(() => mode === "edit"));
+    await page.evaluate(() => {
+      load(5, true);
+      ride();
+      for (let j = 0; j < 800; j++) tick(1 / 120);
+    });
+    assert.ok(
+      await page.evaluate(() => mode === "run" && rider.y > lowPoint + 9000),
+    );
+    await page.evaluate(() => stop());
     const outcomes = await page.evaluate(() =>
       [110, 350].map((y) => {
         load(5, true);
@@ -50,7 +59,7 @@ const { pathToFileURL } = require("node:url");
       const result = await page.evaluate((i) => {
         load(i);
         ride();
-        for (let j = 0; j < 4000 && mode === "run"; j++) tick(1 / 120);
+        for (let j = 0; j < 10800 && mode === "run"; j++) tick(1 / 120);
         const result = [
           names[i],
           section.querySelector("h2")?.textContent,
@@ -66,7 +75,7 @@ const { pathToFileURL } = require("node:url");
       console.log(result);
       assert.equal(result[1], "Finish!");
       assert.equal(result[2], result[3]);
-      assert.equal(result[4], [3, 4, 5, 7][i]);
+      assert.equal(result[4], [6, 7, 8, 11][i]);
     }
     await page.tap("#next");
     const drag = async (x, y, a, b) => {

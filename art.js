@@ -258,16 +258,30 @@ function background(theme) {
     );
   c = ctx;
 }
-function santa(x, y, a, t, part = "both") {
+function santa(x, y, a, t, part = "both", lean = 0) {
   c.save();
   c.translate(x, y);
   c.rotate(a);
-  c.scale(0.86, 0.86);
+  const size = mode === "edit" ? 0.86 : Math.max(0.86, 0.49 / z);
+  c.scale(size, size);
   const red = "#f03343",
     wine = "#9e1838",
     fur = "#fff9eb",
     boot = "#281d41";
   if (part !== "sled") {
+    path(
+      [
+        [-14, -21],
+        [13, -19],
+        [18, -26],
+      ],
+      boot,
+      10,
+    );
+    c.save();
+    c.translate(-11, -21);
+    c.rotate(lean);
+    c.translate(11, 21);
     path(
       [
         [-21, -43],
@@ -282,15 +296,6 @@ function santa(x, y, a, t, part = "both") {
     );
     dot(-22, -27, 17, wine);
     dot(-10, -29, 18, red);
-    path(
-      [
-        [-14, -21],
-        [13, -19],
-        [18, -26],
-      ],
-      boot,
-      10,
-    );
     path(
       [
         [-23, -22],
@@ -342,9 +347,12 @@ function santa(x, y, a, t, part = "both") {
       9,
     );
     dot(8, -33, 5, "#143657");
+    c.restore();
+    const handX = -11 + 19 * Math.cos(lean) + 12 * Math.sin(lean);
+    const handY = -21 + 19 * Math.sin(lean) - 12 * Math.cos(lean);
     path(
       [
-        [9, -32],
+        [handX, handY],
         [32, -17],
       ],
       "#542440",
@@ -401,5 +409,161 @@ function santa(x, y, a, t, part = "both") {
       4,
     );
   }
+  c.restore();
+}
+
+// Switch times live in each replay frame, so scrubbing also rewinds the toys.
+function drawMachine(g, age) {
+  const { trigger: x, y, span: w, width: b } = g;
+  if ((x + w + b) * z + ox < 0 || x * z + ox > W) return;
+  const clamp = (t) => Math.min(1, Math.max(0, t));
+  const f = clamp(age / 0.63),
+    lift = clamp((age - 0.63) / (bridgeDelay - 0.63)),
+    s = w / 780;
+  const gold = "#ffce57",
+    cream = "#fff1ce",
+    red = "#ef3655",
+    blue = "#233969",
+    mint = "#58ebcd";
+  c.save();
+  c.translate(x, y);
+  c.scale(s, s);
+  function wheel(x, y, r, a) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(a);
+    for (let j = 0; j < 10; j++) {
+      c.rotate(Math.PI / 5);
+      box(-4, -r - 4, 8, 11, gold, 2);
+    }
+    dot(0, 0, r, gold);
+    dot(0, 0, r - 5, blue);
+    for (let j = 0; j < 6; j++) {
+      c.rotate(Math.PI / 3);
+      box(-2, 0, 4, r - 5, gold);
+    }
+    dot(0, 0, 5, cream);
+    c.restore();
+  }
+  const active = age >= 0;
+  path(
+    [
+      [0, 0],
+      [0, 75],
+      [716, 75],
+      [716, 15],
+    ],
+    blue,
+    9,
+  );
+  path(
+    [
+      [0, 0],
+      [0, 75],
+      [716, 75],
+      [716, 15],
+    ],
+    gold,
+    3,
+  );
+  box(-27, -(active ? 6 : 14), 54, 15, active ? mint : red, 6);
+  for (let j = 0; j < 13; j++)
+    dot(25 + j * 54, 75, 5, f * 13 > j ? mint : cream);
+  // A line of presents, a snowball chute, or a swinging bell relay.
+  if (g.kind === "domino") {
+    for (let i = 0; i < 13; i++) {
+      c.save();
+      c.translate(42 + 50 * i, 69);
+      c.rotate(clamp((f * 14 - i) / 1.7) * 1.07);
+      box(-10, -57, 21, 57, i % 2 ? mint : red, 4);
+      box(-3, -57, 6, 57, cream);
+      box(-10, -41, 21, 6, cream);
+      c.restore();
+    }
+  } else if (g.kind === "ball") {
+    path(
+      [
+        [15, 105],
+        [680, 230],
+        [715, 78],
+      ],
+      blue,
+      11,
+    );
+    path(
+      [
+        [15, 103],
+        [680, 228],
+      ],
+      cream,
+      5,
+    );
+    const p = clamp(f * 1.15) ** 2;
+    c.save();
+    c.translate(45 + 610 * p, 82 + 115 * p);
+    c.rotate(21 * p);
+    dot(0, 0, 24, "#a7dcff");
+    dot(-3, -3, 21, "white");
+    dot(-9, 4, 4, "#bcdff6");
+    dot(7, -5, 3, "#bcdff6");
+    c.restore();
+    wheel(689, 217, 26, clamp((f - 0.86) * 7) * 3);
+  } else {
+    for (let i = 0; i < 8; i++) {
+      const t = clamp(f * 9 - i);
+      c.save();
+      c.translate(55 + i * 84, 76);
+      c.rotate(-Math.sin(t * Math.PI) * 1.02);
+      path(
+        [
+          [0, 0],
+          [0, 65],
+        ],
+        cream,
+        4,
+      );
+      dot(0, 66, 19, t > 0 ? mint : gold);
+      box(-23, 73, 46, 7, cream, 3);
+      dot(0, 84, 6, gold);
+      c.restore();
+    }
+  }
+  wheel(718, 70, 28, f * 6);
+  wheel(764, 47, 19, -lift * 8);
+  const B = b / s;
+  const hinge = g.kind === "bell",
+    slide = g.kind === "ball";
+  const tipX = hinge
+    ? 780 + B * Math.cos((1 - lift) * 1.23)
+    : slide
+      ? 780 + B * lift
+      : 780 + B / 2;
+  const tipY = hinge
+    ? B * Math.sin((1 - lift) * 1.23)
+    : slide
+      ? 0
+      : 137 * (1 - lift);
+  // The weight drops as the bridge rises; it only becomes solid at rest.
+  path(
+    [
+      [738, 80 + lift * 137],
+      [738, -115],
+      [780 + B / 2, -115],
+      [tipX, tipY],
+    ],
+    cream,
+    3,
+  );
+  wheel(738, -115, 16, 6 * lift);
+  wheel(780 + B / 2, -115, 16, 6 * lift);
+  box(714, 83 + lift * 137, 48, 45, red, 7);
+  box(733, 83 + lift * 137, 9, 45, gold);
+  box(714, 96 + lift * 137, 48, 7, gold);
+  c.translate(780, hinge || slide ? 0 : tipY);
+  if (hinge) c.rotate((1 - lift) * 1.23);
+  if (slide) c.scale(Math.max(0.02, lift), 1);
+  box(0, -4, B, 21, blue, 4);
+  box(0, -5, B, 9, cream, 3);
+  for (let i = 8; i < B - 5; i += 23) dot(i, 10, 4, lift === 1 ? mint : gold);
   c.restore();
 }

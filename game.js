@@ -62,13 +62,14 @@ document.onfullscreenchange = () =>
     document.fullscreenElement ? "minimize" : "maximize",
   ));
 const names = [
-  "Frostpine Valley",
+  "Frostpine Factory",
   "Aurora Express",
-  "Sugarplum Peaks",
+  "Sugarplum Works",
   "Midnight Flight",
   "My Snowpark",
   "Jump Lab",
 ];
+const fallLimit = 16000;
 let rails = [];
 let ghost = [],
   slow = false,
@@ -79,12 +80,12 @@ function trace() {
   ghost = [];
   if (!rails.length) return;
   let sim = release(rails, start);
-  for (let i = 0; i < 3600; i++) {
+  for (let i = 0; i < 10800; i++) {
     if (i % 6 === 0) ghost.push([sim.x, sim.y, sim.a, !!sim.edge, sim.time]);
     advance(sim, rails, 1 / 120);
     if (
       sim.crash ||
-      sim.y > lowPoint + 600 ||
+      sim.y > lowPoint + fallLimit ||
       (i > 120 && Math.hypot(sim.vx, sim.vy) < 0.001)
     )
       break;
@@ -137,7 +138,7 @@ function rebuild() {
     for (let j = 1; j < line.length; j++) {
       let p = line[j];
       d += dist(p, line[j - 1]);
-      if (d > 123 && p[0] > start[0] && dist(p, start) > 85) {
+      if (!line[0][2] && d > 123 && p[0] > start[0] && dist(p, start) > 85) {
         let a = Math.atan2(p[1] - line[j - 1][1], p[0] - line[j - 1][0]);
         if (line.at(-1)[0] < line[0][0]) a += Math.PI;
         stars.push([p[0] + 42 * Math.sin(a), p[1] - 42 * Math.cos(a)]);
@@ -233,7 +234,8 @@ function view() {
   z = Math.min(W / 1080, H / 650);
   if (W < H) z = Math.min(W / 545, H / 760);
   const editing = mode === "edit";
-  if (!editing) z = Math.min(W / (W < H ? 640 : 900), H / 790);
+  if (!editing)
+    z = Math.min(W / (W < H ? 640 : 900), H / 790) / (rider?.scale || 1);
   else z *= zoom;
 
   ox = W * (editing ? 0.18 : 0.43) - cam[0] * z;
@@ -379,7 +381,8 @@ function end(win) {
   if (win) [0, 4, 7, 12].forEach((n, i) => setTimeout(() => chime(n), i * 115));
   modal(
     win ? "Finish!" : "Off the track",
-    rider.loops +
+    (level < 4 ? Object.keys(rider.switches).length + " bridges · " : "") +
+      rider.loops +
       " loops · " +
       rider.peak.toFixed(1) +
       " g peak · " +
@@ -407,7 +410,16 @@ function end(win) {
 }
 function tick(dt) {
   let r = rider;
+  const switches = r.switches;
   advance(r, rails, dt);
+  if (switches !== r.switches) chime(-9);
+  for (const g of rails.gates) {
+    const age = r.time - r.switches[g.trigger];
+    if (age >= bridgeDelay && age < bridgeDelay + dt) chime(16);
+  }
+  const speed = Math.hypot(r.vx, r.vy);
+  const desired = Math.min(2.8, Math.max(1, speed / 900));
+  r.scale = (r.scale || 1) + (desired - (r.scale || 1)) * dt * 4;
   recording.push({
     ...r,
     crash: r.crash
@@ -445,6 +457,7 @@ function tick(dt) {
   for (let p of stars)
     if (
       !p.got &&
+      Math.abs(p[0] - r.x) < 90 &&
       Math.hypot(
         r.x + (r.edge ? 30 * Math.sin(r.a) : 0) - p[0],
         r.y - (r.edge ? 30 * Math.cos(r.a) : 30) - p[1],
@@ -465,9 +478,9 @@ function tick(dt) {
           "#ffdf68",
         ]);
     }
-  cam[0] += (r.x - cam[0]) * dt * 7;
-  cam[1] += (r.y - cam[1]) * dt * 7;
-  if (level >= 4 && (r.y > lowPoint + 410 || r.time > 120)) {
+  cam[0] += (r.x + r.vx * 0.084 - cam[0]) * dt * 8;
+  cam[1] += (r.y + r.vy * 0.105 - cam[1]) * dt * 8;
+  if (level >= 4 && (r.y > lowPoint + fallLimit || r.time > 120)) {
     const site = recording.findLast((q) => q.edge) || recording[0];
     focus = [
       site.x + site.vx * 0.32,
@@ -478,12 +491,7 @@ function tick(dt) {
   }
   if (finish && Math.hypot(r.x - finish[0], r.y - finish[1]) < 14)
     return end(true);
-  if (
-    r.y > Math.max(start[1], finish?.[1] || 0) + 1100 ||
-    (finish && r.x > finish[0] + 250) ||
-    r.time > 180
-  )
-    end(false);
+  if (r.y > lowPoint + fallLimit || r.time > 180) end(false);
 }
 bind("prev", "chevron-left", () => load(level - 1));
 bind("next", "chevron-right", () => load(level + 1));
@@ -597,6 +605,10 @@ function nearest(p, limit = 16 / z) {
 function erase(p) {
   let out = [];
   for (let l of lines) {
+    if (l[0][2]) {
+      if (!l.some((q) => dist(p, q) < 19 / z)) out.push(l);
+      continue;
+    }
     let chunk = [];
     for (let q of l) {
       if (dist(p, q) < 19 / z) {
@@ -653,7 +665,7 @@ canvas.onpointerdown = (e) => {
     let snap = nearest(p);
     for (const l of lines)
       for (const end of [l[0], l.at(-1)]) if (dist(p, end) < 14 / z) snap = end;
-    draft = [snap];
+    draft = [snap.slice(0, 2)];
   }
 };
 canvas.onpointermove = (e) => {
@@ -747,6 +759,25 @@ onkeydown = (e) => {
 };
 function draw(t) {
   c.drawImage(sky, 0, 0, W, H);
+  if (mode !== "edit" && rider.flight > 0.12) {
+    const streak = Math.min(1, (rider.flight - 0.12) * 2);
+    for (let i = 0; i < 55; i++) {
+      const layer = 0.1 + (i % 7) * 0.045;
+      const x = (((i * 313.14 - rider.x * layer) % W) + W) % W;
+      const y = (((i * 421.75 - rider.y * layer) % H) + H) % H;
+      path(
+        [
+          [x, y],
+          [
+            x - rider.vx * layer * 0.035 * streak,
+            y - rider.vy * layer * 0.035 * streak,
+          ],
+        ],
+        "#fff6",
+        1.6,
+      );
+    }
+  }
   for (let i = 0; i < (W * H) / 5500; i++)
     dot(
       (i * 197.73 + Math.sin(t + i) * 9 + W) % W,
@@ -758,6 +789,7 @@ function draw(t) {
   c.translate(ox, oy);
   c.scale(z, z);
   for (let l of lines) {
+    if (l[0][2]) continue;
     c.save();
     c.translate(0, 5);
     // Skip off-screen stretches on long courses.
@@ -776,8 +808,15 @@ function draw(t) {
     c.translate(0, -2);
     path(l, "#8fdcff", 10);
     c.restore();
-    path(l, "#fff", 9);
+    path(l, "#fff", Math.max(9, 3.6 / z));
   }
+  for (const gate of rails.gates)
+    drawMachine(
+      gate,
+      mode === "edit"
+        ? -1
+        : rider.time - (rider.switches[gate.trigger] ?? Infinity),
+    );
   if (mode === "edit" && ghost.length) {
     c.save();
     for (let i = 0; i < ghost.length; i++) {
@@ -847,7 +886,7 @@ function draw(t) {
         t,
         "rider",
       );
-    } else santa(rider.x, rider.y, rider.a, t);
+    } else santa(rider.x, rider.y, rider.a, t, "both", rider.lean);
   } else {
     c.fillStyle = "white";
     c.textAlign = "center";
@@ -919,7 +958,8 @@ function frame(now) {
       (rider.loops === 1 ? "loop" : "loops") +
       " · " +
       rider.flips +
-      " flips";
+      " flips" +
+      (rider.flight > 0.25 ? " · " + rider.flight.toFixed(1) + " s air" : "");
   draw(now / 1000);
   requestAnimationFrame(frame);
 }
