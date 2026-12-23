@@ -1,0 +1,92 @@
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+const { pathToFileURL } = require("node:url");
+(async () => {
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--allow-file-access-from-files"],
+  });
+  try {
+    const page = await browser.newPage({
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+    });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e));
+    await page.goto(
+      process.env.GAME_URL || pathToFileURL(process.cwd() + "/index.html").href,
+    );
+    await page.waitForFunction(() => typeof ride === "function");
+    for (let i = 0; i < 4; i++) {
+      const result = await page.evaluate((i) => {
+        load(i);
+        ride();
+        for (let j = 0; j < 4000 && mode === "run"; j++) tick(1 / 120);
+        const result = [
+          names[i],
+          section.querySelector("h2")?.textContent,
+          score,
+          total,
+        ];
+        dialog.close();
+        return result;
+      }, i);
+      console.log(result);
+      assert.equal(result[1], "Finish!");
+    }
+    await page.tap("#next");
+    const drag = async (x, y, a, b) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(a, b, { steps: 12 });
+      await page.mouse.up();
+    };
+    const count = () => page.evaluate(() => lines.length);
+    await drag(50, 300, 160, 400);
+    assert.equal(await count(), 1);
+    await page.tap("#line");
+    await drag(160, 400, 240, 400);
+    await page.tap("#curve");
+    await drag(240, 400, 330, 300);
+    await drag(260, 370, 300, 420);
+    assert.equal(await count(), 3);
+    await page.tap("#undo");
+    assert.equal(await count(), 2);
+    await page.tap("#redo");
+    assert.equal(await count(), 3);
+    await page.tap("#erase");
+    await drag(200, 380, 200, 420);
+    assert.equal(await count(), 4);
+    await page.reload();
+    await page.tap("#prev");
+    assert.equal(await count(), 4);
+    await page.tap("#ride");
+    await page.tap("#ride");
+    await page.tap("#reset");
+    for (let [width, height] of [
+      [320, 640],
+      [390, 844],
+      [844, 390],
+      [1280, 800],
+    ]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(
+        await page.evaluate(() =>
+          [...document.querySelectorAll("button")].every((b) => {
+            let r = b.getBoundingClientRect();
+            return (
+              !r.width ||
+              (r.left >= 0 &&
+                r.right <= innerWidth + 1 &&
+                r.bottom <= innerHeight + 1)
+            );
+          }),
+        ),
+      );
+    }
+    assert.deepEqual(errors, []);
+    console.log("Editor, storage, ride controls and layouts passed");
+  } finally {
+    await browser.close();
+  }
+})();

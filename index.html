@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <meta name="theme-color" content="#17204e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Sleigh Rush</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Sleigh track drawing area"></canvas>
+    <header>
+      <h1>Sleigh<span>Rush</span></h1>
+      <nav class="panel" id="levels">
+        <button id="prev" title="Previous course"></button
+        ><button id="course"></button
+        ><button id="next" title="Next course"></button>
+      </nav>
+      <div class="group" id="settings">
+        <button id="sound" title="Sound"></button
+        ><button id="help" title="How to play"></button
+        ><button id="full" title="Full screen"></button>
+      </div>
+    </header>
+    <div id="message" role="status"></div>
+    <div id="zoom" class="panel">
+      <button id="plus" title="Zoom in"></button
+      ><button id="home" title="Center track"></button
+      ><button id="minus" title="Zoom out"></button>
+    </div>
+    <footer>
+      <button id="ride"></button>
+      <div class="panel" id="tools"></div>
+      <div id="score" class="panel"></div>
+      <button id="reset" title="Back to editor"></button>
+    </footer>
+    <dialog>
+      <button id="close" title="Close"></button>
+      <section></section>
+    </dialog>
+    <script src="art.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>
