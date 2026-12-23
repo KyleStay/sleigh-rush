@@ -32,7 +32,7 @@ Select a course from the menu at the top of the game. Times assume an unedited c
 
 Look for backward launches into upside-down catches, nested loops, triple flips and linked jumps through illuminated wreaths.
 
-On iPhone, add the site to your Home Screen from Safari to play full screen. On desktop, use Space to play or pause, Escape to edit, and Ctrl/Cmd+Z to undo.
+On iPhone, add the site to your Home Screen from Safari to play full screen. On desktop, hold Space and drag to pan, use P to play or pause, Escape to edit, and Ctrl/Cmd+Z to undo.
 
 ## Local development
 

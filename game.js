@@ -755,14 +755,24 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. The mint section shows the landing or join. Finish with a short upward stroke. An orange tip and arrow show the takeoff.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. The mint section shows the landing or join. Finish with a short upward stroke. An orange tip and arrow show the takeoff.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Hold Space and drag to pan. Press P to play or pause. Esc returns to editing.</p>",
     [],
   ),
 );
+let spacePan = false;
 function select(t) {
   tool = t;
+  refreshTool();
+}
+function refreshTool() {
+  const dragging = gesture?.tool === "hand";
+  const t = spacePan || dragging ? "hand" : tool;
   for (let b of $("tools").children) b.classList.toggle("selected", b.id === t);
-  canvas.style.cursor = t === "hand" ? "grab" : "crosshair";
+  canvas.style.cursor = dragging
+    ? "grabbing"
+    : t === "hand"
+      ? "grab"
+      : "crosshair";
 }
 for (let [id, img, title, fn] of [
   ["pencil", "pencil", "Freehand"],
@@ -770,7 +780,7 @@ for (let [id, img, title, fn] of [
   ["curve", "spline", "Curve"],
   ["loop", "loop", "Loop"],
   ["erase", "eraser", "Eraser"],
-  ["hand", "hand", "Pan"],
+  ["hand", "hand", "Pan (hold Space)"],
   ["spawn", "flag", "Move start"],
   ["undo", "undo-2", "Undo", () => undo(historyBack, future)],
   ["redo", "redo-2", "Redo", () => undo(future, historyBack)],
@@ -924,11 +934,16 @@ canvas.onpointerdown = (e) => {
     if (gesture?.tool === "erase") undo(historyBack, future);
     previewPending = true;
     gesture = { pinch: pinch() };
+    refreshTool();
     draft = [];
     return;
   }
   let p = world(s);
-  gesture = { tool: e.button === 1 ? "hand" : tool, s, p };
+  gesture = { tool: spacePan || e.button === 1 ? "hand" : tool, s, p };
+  if (gesture.tool === "hand") {
+    refreshTool();
+    return;
+  }
   if (gesture.tool === "pencil" && assist) {
     const g = gesture;
     g.entry = nearbyEnd(p, lines, (e.pointerType === "touch" ? 28 : 18) / z);
@@ -1008,6 +1023,7 @@ canvas.onpointerup = (e) => {
   if (!g) return;
   if (g.pinch && pointers.size) return;
   gesture = null;
+  if (g.tool === "hand") return refreshTool();
   if (g.tool === "erase") {
     rebuild();
     save();
@@ -1050,14 +1066,44 @@ canvas.onpointerup = (e) => {
 canvas.onpointercancel = () => {
   pointers.clear();
   gesture = null;
+  refreshTool();
   draft = [];
   rebuild();
   save();
 };
+function releasePan() {
+  spacePan = false;
+  refreshTool();
+}
+window.addEventListener("keyup", (e) => {
+  if (e.code === "Space") releasePan();
+});
+window.addEventListener("blur", () => {
+  if (gesture?.tool === "hand") {
+    gesture = null;
+    pointers.clear();
+  }
+  releasePan();
+});
 onkeydown = (e) => {
   if (dialog.open) return;
   if (e.code === "Space") {
     e.preventDefault();
+    if (e.repeat) return;
+    if (mode === "edit") {
+      spacePan = true;
+      refreshTool();
+    } else ride();
+  }
+  if (
+    e.code === "KeyP" &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.repeat &&
+    !gesture
+  ) {
+    releasePan();
     ride();
   }
   if (e.key === "Escape") stop();

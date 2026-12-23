@@ -20,6 +20,39 @@ const { pathToFileURL } = require("node:url");
     assert.ok(
       await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
     );
+    for (const selected of ["pencil", "erase", "spawn"]) {
+      await page.click("#" + selected);
+      const before = await page.evaluate(() => ({
+        cam: [...cam],
+        data: JSON.stringify([lines, start, historyBack]),
+      }));
+      await page.keyboard.down("Space");
+      await page.mouse.move(140, 390);
+      await page.mouse.down();
+      await page.mouse.move(194, 423);
+      await page.keyboard.up("Space");
+      await page.mouse.up();
+      assert.ok(
+        await page.evaluate(
+          ({ before, selected }) =>
+            mode === "edit" &&
+            tool === selected &&
+            !spacePan &&
+            canvas.style.cursor === "crosshair" &&
+            Math.abs((before.cam[0] - cam[0]) * z - 54) < 0.01 &&
+            Math.abs((before.cam[1] - cam[1]) * z - 33) < 0.01 &&
+            JSON.stringify([lines, start, historyBack]) === before.data,
+          { before, selected },
+        ),
+      );
+    }
+    await page.click("#pencil");
+    await page.keyboard.press("p");
+    assert.ok(await page.evaluate(() => mode === "run"));
+    await page.keyboard.press("Space");
+    assert.ok(await page.evaluate(() => mode === "pause"));
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => load(5));
     const ramps = await page.evaluate(() => {
       const guide = ghost.filter((q) => q[8])[10][8],
         [x, y] = guide.contact;
