@@ -6,7 +6,9 @@ Draw mode shows predicted rider poses along the entire course. Gold dots show fr
 
 Jump Lab starts with a ski jump. With the pencil and magnet enabled, tap the mint flight path to place a landing, or drag from it to extend the track. The mint fan estimates safe approach angles from speed and rider orientation. Pink indicates a risky catch. Other track or a tight turn after touchdown can still cause a crash.
 
-The magnet smooths freehand strokes, steadies the ends of ramps and matches the slope of nearby endpoints. Tap the magnet above the zoom controls to turn assist off.
+The magnet smooths freehand strokes and matches nearby endpoints. On release, the game simulates the new stroke with the same gravity, collision and crash rules used during playback. When needed, it tries softer bends, a smaller loop or a landing that crosses the flight path. It checks that Santa rides the changed segment.
+
+If the stroke still misses or crashes, **Fix ride** tries a wider adjustment. Undo reverses the repair. Turn off the magnet for manual drawing. Some shapes have no safe solution and a successful landing can still end in a fall beyond the last drawn line.
 
 Draw a landing, then ride. If you miss, the editor returns to the jump. Pause and scrub through a ride to inspect a landing, or tap the speed control for quarter-speed playback. Select Edit here to draw at that spot. Hard hits and upside-down landings can throw Santa off the sled.
 

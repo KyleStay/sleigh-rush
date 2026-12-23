@@ -182,3 +182,172 @@ function landingStroke(guide, raw, zoom, exit) {
   );
   return first.concat(tail.slice(1));
 }
+
+// Evaluate a stroke with the same fixed timesteps, collisions, and switch
+// timing as playback. Missing the new line is not a successful repair.
+function testStroke(stroke, base, origin) {
+  const track = railsFor(stroke.length ? [...base, stroke] : base);
+  const sim = release(track, origin);
+  let bottom = origin[1],
+    length = 0,
+    idle = 0,
+    onLine = 0,
+    landings = [],
+    last = null;
+  for (const edge of track) {
+    bottom = Math.max(bottom, edge.y, edge.v);
+    if (edge.stroke === stroke) length += edge.length;
+  }
+  const need = Math.min(length * 0.55, 55);
+  let end = null;
+  if (!sandbox()) {
+    for (const path of stroke.length ? [...base, stroke] : base)
+      for (const point of [path[0], path.at(-1)])
+        if (!end || point[0] > end[0]) end = point;
+  }
+  for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
+    if (sim.edge?.stroke === stroke) {
+      if (last) onLine += Math.hypot(sim.x - last[0], sim.y - last[1]);
+      last = [sim.x, sim.y];
+    } else last = null;
+    if (!sim.edge && i % 3 === 0) {
+      const guide = landingGuide(sim);
+      if (guide) landings.push(guide);
+    }
+    if (
+      sim.crash ||
+      sim.y > bottom + fallLimit ||
+      idle > 120 ||
+      (end && Math.hypot(sim.x - end[0], sim.y - end[1]) < 14)
+    )
+      break;
+    advance(sim, track, 1 / 120);
+    idle = Math.hypot(sim.vx, sim.vy) < 0.01 ? idle + 1 : 0;
+  }
+  return {
+    crash: !!sim.crash,
+    stalled: idle > 120,
+    used: onLine >= need && need > 0,
+    landings,
+    loops: sim.loops,
+  };
+}
+
+function safeStroke(stroke, base, origin, zoom, kind, force = false) {
+  const assess = (path) =>
+    testStroke(path, base, base.length ? origin : leftEnd(path));
+  const first = assess(stroke);
+  const keep = {
+    stroke,
+    changed: false,
+    crash: first.crash,
+    missed: !first.used || first.stalled,
+  };
+  if (
+    !first.crash &&
+    first.used &&
+    !first.stalled &&
+    (kind !== "loop" || first.loops)
+  )
+    return keep;
+  const radius = (force ? 360 : first.crash ? 210 : 75) / zoom;
+  const entry = nearbyEnd(stroke[0], base, 1),
+    exit = nearbyEnd(stroke.at(-1), base, 1);
+  const a = stroke[0],
+    b = stroke.at(-1);
+  const budget = performance.now() + (force ? 450 : 110);
+  function* alternatives() {
+    if (kind === "loop") {
+      const height = stroke.reduce((h, p) => Math.max(h, a[1] - p[1]), 0);
+      for (const scale of [0.9, 0.78, 0.65, 0.5, 0.38, 0.28]) {
+        if (height * scale < 48) break;
+        yield loopPoints(...a, (height * scale) / 2);
+      }
+      return;
+    }
+    // Soften bends first, keeping the endpoints and any existing joins.
+    if (first.crash || entry || exit || !base.length) {
+      for (const parts of [6, 3, 1]) {
+        const raw = Array.from(
+          { length: parts + 1 },
+          (_, i) => stroke[Math.round((i * (stroke.length - 1)) / parts)],
+        );
+        yield fittedStroke(raw, zoom, entry, exit);
+      }
+      if (!base.length) {
+        const [p, q] = a[0] < b[0] ? [a, b] : [b, a];
+        for (const drop of [12, 35, 60])
+          yield sample(p, [q[0], Math.max(q[1], p[1] + drop / zoom)]);
+      }
+      if (entry && !exit) {
+        const length = dist(a, b);
+        for (const weight of [0.35, 0.65, 1]) {
+          const tip = along(a, entry.angle, length);
+          yield fittedStroke(
+            [a, b.map((v, i) => v + (tip[i] - v) * weight)],
+            zoom,
+            entry,
+          );
+        }
+      }
+    }
+    if (!base.length || (entry && exit && !force)) return;
+    // Look for a catch near the entire drawn path, including when the player
+    // drew backwards or began far away from the predicted flight.
+    let guides = first.landings;
+    // A premature collision can hide the rest of the useful flight path.
+    if (first.crash && base.length && base.length < 150 && guides.length < 12) {
+      const prior = testStroke([], base, origin);
+      guides = prior.landings;
+    }
+    const hits = [];
+    for (const guide of guides) {
+      const p = guide.contact;
+      let d = radius;
+      for (
+        let j = 0;
+        j < stroke.length;
+        j += Math.max(1, Math.floor(stroke.length / 35))
+      ) {
+        const q = stroke[j];
+        if (Math.abs(q[0] - p[0]) < d) d = Math.min(d, dist(q, p));
+      }
+      if (d < radius) hits.push({ guide, d });
+    }
+    hits.sort((l, r) => l.d - r.d);
+    for (const { guide } of hits.slice(0, 6)) {
+      const p = guide.contact;
+      const forward = (q) =>
+        (q[0] - p[0]) * Math.cos(guide.angle) +
+        (q[1] - p[1]) * Math.sin(guide.angle);
+      const reverse = forward(a) > forward(b);
+      const end = reverse ? a : b,
+        anchor = reverse ? entry : exit;
+      const raw = reverse ? [...stroke].reverse() : stroke;
+      const tail = raw.filter((q) => forward(q) > 42 / zoom);
+      if (tail.length) yield landingStroke(guide, [p, ...tail], zoom, anchor);
+      if (forward(end) > 42 / zoom)
+        yield landingStroke(guide, [p, end], zoom, anchor);
+      if (!anchor || force) {
+        const length = Math.max(65 / zoom, forward(end));
+        yield sample(guide.point, along(p, guide.angle, length));
+      }
+    }
+  }
+  for (const candidate of alternatives()) {
+    if (candidate.length < 2) continue;
+    const result = assess(candidate);
+    if (
+      !result.crash &&
+      !result.stalled &&
+      result.used &&
+      (kind !== "loop" || result.loops > first.loops)
+    )
+      return { stroke: candidate, changed: true, crash: false };
+    if (performance.now() > budget) break;
+  }
+  return keep;
+}
+function leftEnd(path) {
+  return path[0][0] < path.at(-1)[0] ? path[0] : path.at(-1);
+}

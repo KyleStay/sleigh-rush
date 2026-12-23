@@ -22,6 +22,7 @@ function railsFor(lines) {
         u,
         v,
         length,
+        stroke,
         gate,
         tx: (u - x) / length,
         ty: (v - y) / length,
@@ -52,6 +53,7 @@ function railsFor(lines) {
       tx: -e.tx,
       ty: -e.ty,
       length: e.length,
+      stroke: e.stroke,
       gate: e.gate,
       back: e,
     };
@@ -208,7 +210,7 @@ function fly(r, rails, dt) {
       impact > impactLimit ||
       (r.flight > 0.18 && Math.cos(r.a - Math.atan2(hit.ty, hit.tx)) < 0)
     )
-      wipeout(r);
+      wipeout(r, hit);
     else if (r.flight > 0.18)
       r.flips += Math.floor(
         (Math.abs(r.spin * r.flight) + 1.85) / (Math.PI * 2),
@@ -225,9 +227,10 @@ function fly(r, rails, dt) {
   }
   return dt - best;
 }
-function wipeout(r) {
+function wipeout(r, edge) {
   if (!r.detached && !r.crash)
     r.crash = {
+      stroke: edge?.stroke,
       x: r.x,
       y: r.y,
       vx: r.vx,
@@ -324,7 +327,7 @@ function advance(r, rails, dt) {
             r.edge = null;
             r.spin = 0;
           } else {
-            if (inward > impactLimit) wipeout(r);
+            if (inward > impactLimit) wipeout(r, n);
             r.speed *= Math.max(0, dot);
             r.vx = r.speed * n.tx;
             r.vy = r.speed * n.ty;

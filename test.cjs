@@ -20,6 +20,53 @@ const { pathToFileURL } = require("node:url");
     assert.ok(
       await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
     );
+    const rough = await page.evaluate(() => {
+      let crashes = 0,
+        auto = 0,
+        manual = 0;
+      for (let j = 0; j < 80; j++) {
+        const x = 240 + (j % 10) * 29,
+          y = 170 + Math.floor(j / 10) * 52;
+        const pts = Array.from({ length: 19 }, (_, i) => [
+          x + i * 14,
+          y +
+            Math.sin(i * 0.53) * 20 +
+            ((j % 4) - 1.5) * i * 6 +
+            Math.sin(i * j) * 5,
+        ]);
+        const path = fittedStroke(pts, z);
+        if (testStroke(path, lines, start).crash) crashes++;
+        const result = safeStroke(path, lines, start, z, "pencil");
+        const check = testStroke(result.stroke, lines, start);
+        if (check.crash) throw Error("Assisted crash " + j);
+        if (check.used) auto++;
+        else {
+          const fixed = safeStroke(path, lines, start, z, "pencil", true);
+          const outcome = testStroke(fixed.stroke, lines, start);
+          if (outcome.used && !outcome.crash) manual++;
+        }
+      }
+      return { crashes, auto, manual };
+    });
+    console.log("Uneven landing trials", rough);
+    assert.ok(
+      rough.crashes > 30 &&
+        rough.auto >= 60 &&
+        rough.auto + rough.manual === 80,
+    );
+    await page.evaluate(() => {
+      remember();
+      lines.push(sample([440, 350], [710, 350]));
+      rebuild();
+    });
+    assert.ok(await page.evaluate(() => !!ghost.at(-1)[6]));
+    await page.tap("#fixRide");
+    assert.ok(
+      await page.evaluate(() => ghost.some((q) => q[7]) && !ghost.at(-1)[6]),
+    );
+    await page.tap("#undo");
+    assert.ok(await page.evaluate(() => !!ghost.at(-1)[6]));
+    await page.tap("#undo");
     const candidates = await page.evaluate(() => {
       const checks = ghost.filter((q) => q[8]);
       return checks.map((q) => {
