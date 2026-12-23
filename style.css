@@ -483,3 +483,7 @@ section button:first-of-type {
 #courseActions:has(#sandbox[hidden]):has(#restoreLevel[hidden]) {
   display: none;
 }
+#zoom #assist[aria-pressed="true"] {
+  color: #77ffda;
+  background: #ffffff14;
+}

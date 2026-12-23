@@ -20,6 +20,68 @@ const { pathToFileURL } = require("node:url");
     assert.ok(
       await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
     );
+    const candidates = await page.evaluate(() => {
+      const checks = ghost.filter((q) => q[8]);
+      return checks.map((q) => {
+        const guide = q[8],
+          landing = landingStroke(guide, [guide.contact], z);
+        const track = railsFor([...lines, landing]),
+          sled = release(track, start);
+        while (sled.time < q[4] + 0.02) advance(sled, track, 1 / 120);
+        return !!sled.edge && !sled.crash;
+      });
+    });
+    assert.ok(candidates.length > 20 && candidates.every(Boolean));
+    await page.touchscreen.tap(326, 408);
+    assert.ok(
+      await page.evaluate(
+        () => lines.length === 2 && ghost.some((q) => q[7]) && !ghost.at(-1)[6],
+      ),
+    );
+    await page.tap("#undo");
+    await page.tap("#assist");
+    assert.equal(
+      await page.locator("#assist").getAttribute("aria-pressed"),
+      "false",
+    );
+    await page.tap("#assist");
+    const cd = await page.context().newCDPSession(page);
+    const finger = (type, x, y) =>
+      cd.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y, id: 0 }],
+      });
+    await page.evaluate(() => load(4));
+    for (const [x, y, dx, dy] of [
+      [55, 300, 9, 8],
+      [201, 411, 10, 1],
+    ]) {
+      await finger("touchStart", x, y);
+      for (let j = 1; j <= 14; j++)
+        await finger("touchMove", x + dx * j, y + dy * j + (j % 2 ? 3 : -3));
+      await finger("touchEnd");
+    }
+    assert.ok(
+      await page.evaluate(() => {
+        const [l, r] = lines;
+        return (
+          lines.length === 2 &&
+          dist(l.at(-1), r[0]) < 0.001 &&
+          Math.abs(direction(l.at(-2), l.at(-1)) - direction(r[0], r[1])) <
+            0.001 &&
+          !ghost.at(-1)[6] &&
+          ghost.some((q) => q[3] && q[0] > r[5][0])
+        );
+      }),
+    );
+    await page.evaluate(() => {
+      load(4, true);
+      load(5, true);
+    });
+    console.log(
+      candidates.length,
+      "landing samples, one-tap ramp and uneven touch join passed",
+    );
     await page.tap("#ghost");
     assert.ok(await page.evaluate(() => !showGhost));
     await page.tap("#ghost");

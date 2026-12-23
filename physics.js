@@ -1,5 +1,6 @@
 // Distances are canvas units. Positive y points down.
-const G = 760;
+const G = 760,
+  impactLimit = 350;
 function railsFor(lines) {
   const rails = [];
   rails.gates = [];
@@ -164,13 +165,16 @@ function fly(r, rails, dt) {
       const root = Math.sqrt(disc);
       for (const sign of [1, -1]) {
         // Use the conjugate form when b and the signed root nearly cancel.
-        const t =
+        let t =
           sign * b > 0
             ? (-2 * c) / (b + sign * root)
             : a === 0
               ? Infinity
               : (-b + sign * root) / (2 * a);
-        if (t <= 1e-8 || t > dt || t > best + 1e-8) continue;
+        // A contact computed from a preview sample may round a few ulps
+        // beyond this tick, then look like a zero-time root on the next.
+        if (t <= 1e-8 || t > dt + 1e-10 || t > best + 1e-8) continue;
+        t = Math.min(dt, t);
         const face = sign > 0 ? e : e.back;
         const s =
           (r.x + r.vx * t - face.x) * face.tx +
@@ -201,7 +205,7 @@ function fly(r, rails, dt) {
   if (hit) {
     const impact = r.vy * hit.tx - r.vx * hit.ty;
     if (
-      impact > 350 ||
+      impact > impactLimit ||
       (r.flight > 0.18 && Math.cos(r.a - Math.atan2(hit.ty, hit.tx)) < 0)
     )
       wipeout(r);
@@ -320,7 +324,7 @@ function advance(r, rails, dt) {
             r.edge = null;
             r.spin = 0;
           } else {
-            if (inward > 350) wipeout(r);
+            if (inward > impactLimit) wipeout(r);
             r.speed *= Math.max(0, dot);
             r.vx = r.speed * n.tx;
             r.vy = r.speed * n.ty;

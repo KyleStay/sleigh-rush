@@ -101,6 +101,12 @@ let ghost = [],
   lowPoint = 0,
   editorCam = [0, 0],
   focus = null;
+let assist = true;
+bind("assist", "magnet", () => {
+  assist = !assist;
+  $("assist").setAttribute("aria-pressed", assist);
+  say(assist ? "Drawing assist on" : "Drawing assist off");
+});
 let showGhost = true,
   previewPending = false,
   lastPreview = 0;
@@ -140,6 +146,7 @@ function trace(track = rails, origin = start) {
         sim.lean,
         !!sim.crash,
         landing,
+        landingGuide(sim),
       ]);
     if (done) break;
     wasGrounded = ground;
@@ -152,7 +159,25 @@ function drawGhost() {
   let last = start,
     previousDot = null;
   c.save();
-  for (const [x, y, a, ground, time, lean, crash, landing] of ghost) {
+  const guides = assist && tool === "pencil";
+  if (guides) {
+    let prev;
+    for (const frame of ghost) {
+      if (
+        prev &&
+        frame[8] != null &&
+        prev[8] != null &&
+        Math.abs(frame[0] * z + ox - W / 2) < W / 2 + 100
+      )
+        path(
+          [prev, frame],
+          frame[8] && prev[8] ? "#43ffce53" : "#ff5c7455",
+          15 / z,
+        );
+      prev = frame;
+    }
+  }
+  for (const [x, y, a, ground, time, lean, crash, landing, guide] of ghost) {
     const sx = x * z + ox,
       sy = y * z + oy;
     const visible = sx >= -90 && sx <= W + 90 && sy >= -90 && sy <= H + 90;
@@ -169,7 +194,12 @@ function drawGhost() {
       (!previousDot ||
         Math.hypot(x - previousDot[0], y - previousDot[1]) * z >= 11)
     ) {
-      dot(x, y, 2.8 / z, "#ffdf80");
+      dot(
+        x,
+        y,
+        2.8 / z,
+        guides && guide !== null ? (guide ? "#85ffda" : "#ff8392") : "#ffdf80",
+      );
       previousDot = [x, y];
     }
     if (landing) dot(x, y, 5 / z, "#59ffcd");
@@ -702,7 +732,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>Ghosts preview your ride. Gold dots trace flight, green marks show landings and a red cross marks a crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>Ghosts preview your ride. With the magnet on, the pencil smooths strokes and matches the slope at nearby ends. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -852,7 +882,15 @@ canvas.onpointerdown = (e) => {
   }
   let p = world(s);
   gesture = { tool: e.button === 1 ? "hand" : tool, s, p };
-  if (tool === "erase") {
+  if (gesture.tool === "pencil" && assist) {
+    const g = gesture;
+    g.entry = nearbyEnd(p, lines, (e.pointerType === "touch" ? 28 : 18) / z);
+    g.catch = showGhost && !g.entry && findLanding(p, ghost, 24 / z);
+    g.raw = [g.entry?.point || p];
+    g.radius = e.pointerType === "touch" ? 28 : 18;
+    draft = g.catch ? landingStroke(g.catch, g.raw, z) : [g.raw[0]];
+    previewPending = !!g.catch;
+  } else if (tool === "erase") {
     remember();
     erase(p);
   } else if (tool === "spawn") {
@@ -891,7 +929,16 @@ canvas.onpointermove = (e) => {
     view();
   }
   if (g.tool === "erase") for (let q of sample(g.p, p)) erase(q);
-  if (g.tool === "pencil" && dist(draft.at(-1), p) > 3 / z) draft.push(p);
+  if (g.raw) {
+    if (dist(g.raw.at(-1), p) * z > 2) {
+      g.raw.push(p);
+      g.exit = nearbyEnd(p, lines, g.radius / z, g.raw[0]);
+      draft = g.catch
+        ? landingStroke(g.catch, g.raw, z, g.exit)
+        : fittedStroke(g.raw, z, g.entry, g.exit);
+    }
+  } else if (g.tool === "pencil" && dist(draft.at(-1), p) > 3 / z)
+    draft.push(p);
   if (g.tool === "loop")
     draft = loopPoints(...draft[0], Math.max(30, dist(draft[0], p) / 2));
   if (g.tool === "curve" || g.tool === "line")
@@ -916,7 +963,7 @@ canvas.onpointerup = (e) => {
       say("Drag to bend the curve");
       return;
     }
-    if (g.tool === "pencil") {
+    if (g.tool === "pencil" && !g.raw) {
       draft[draft.length - 1] = nearest(draft.at(-1));
       for (let k = 0; k < 2; k++)
         draft = draft.map((p, i, l) =>
@@ -931,6 +978,15 @@ canvas.onpointerup = (e) => {
     remember();
     if (!lines.length)
       start = draft[0][0] < draft.at(-1)[0] ? draft[0] : draft.at(-1);
+    if (g.catch && !g.exit && dist(g.raw[0], g.raw.at(-1)) * z < 12) {
+      // Keep the end of a one-tap ramp reachable for the next stroke.
+      const [x, y] = draft.at(-1),
+        sx = x * z + ox,
+        sy = y * z + oy;
+      cam[0] += (sx - Math.max(65, Math.min(W - 85, sx))) / z;
+      cam[1] += (sy - Math.max(100, Math.min(H - 140, sy))) / z;
+      view();
+    }
     lines.push(draft);
     curve = null;
     rebuild();
@@ -1023,8 +1079,32 @@ function draw(t) {
         : rider.time - (rider.switches[gate.trigger] ?? Infinity),
     );
   if (mode === "edit" && showGhost && ghost.length) drawGhost();
+  if (gesture?.raw) {
+    for (const snap of [gesture.entry, gesture.exit, gesture.catch]) {
+      if (!snap) continue;
+      if (snap.bounds) {
+        const [a, b] = snap.bounds;
+        const fan = Array.from({ length: 17 }, (_, i) =>
+          along(snap.contact, a + ((b - a) * i) / 16, 86 / z),
+        );
+        path([snap.contact, ...fan], "#53ffcb44");
+        for (const edge of [fan[0], fan.at(-1)])
+          path([snap.contact, edge], "#72ffdc", 1.5 / z);
+      }
+      const p = snap.point;
+      path(
+        [along(p, snap.angle, -38 / z), along(p, snap.angle, 49 / z)],
+        "#78ffdc",
+        2 / z,
+      );
+      dot(...p, 8 / z, "#79ffdd");
+      dot(...p, 4 / z, "#14244b");
+    }
+  }
   if (draft.length > 1) {
-    path(draft, "#ffda64", 7);
+    const unsafe =
+      gesture?.raw && showGhost && !previewPending && ghost.at(-1)?.[6];
+    path(draft, unsafe ? "#ff6280" : "#ffda64", 7);
     for (let p of [draft[0], draft.at(-1)]) dot(...p, 7, "white");
   }
   if (mode !== "edit" || !showGhost)
@@ -1098,6 +1178,7 @@ function edgeScroll(dt) {
     !gesture ||
     gesture.pinch ||
     !["line", "curve", "pencil"].includes(gesture.tool) ||
+    (gesture.catch && gesture.raw.length === 1) ||
     !pointers.size
   )
     return;
@@ -1154,6 +1235,8 @@ function frame(now) {
   $("hint").hidden = !(
     mode === "edit" &&
     showGhost &&
+    assist &&
+    tool === "pencil" &&
     level === 5 &&
     lines.length === 1 &&
     !gesture &&
