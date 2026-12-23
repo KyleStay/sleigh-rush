@@ -17,6 +17,35 @@ const { pathToFileURL } = require("node:url");
       process.env.GAME_URL || pathToFileURL(process.cwd() + "/index.html").href,
     );
     await page.waitForFunction(() => typeof ride === "function");
+    assert.ok(
+      await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
+    );
+    await page.tap("#ride");
+    await page.waitForFunction(() => rider.time > 0.4);
+    await page.tap("#ride");
+    await page.locator("#scrubber").fill("10");
+    assert.ok(await page.evaluate(() => rider.time < 0.1));
+    await page.tap("#here");
+    assert.ok(await page.evaluate(() => mode === "edit"));
+    const outcomes = await page.evaluate(() =>
+      [110, 350].map((y) => {
+        load(5, true);
+        lines.push([
+          [320, y],
+          [800, y],
+        ]);
+        rebuild();
+        ride();
+        for (let j = 0; j < 375 && mode === "run"; j++) tick(1 / 120);
+        const result = [!!rider.crash, mode, !!rider.crash?.body];
+        stop();
+        return result;
+      }),
+    );
+    assert.deepEqual(outcomes, [
+      [false, "run", false],
+      [true, "pause", true],
+    ]);
     for (let i = 0; i < 4; i++) {
       const result = await page.evaluate((i) => {
         load(i);

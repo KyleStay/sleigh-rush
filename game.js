@@ -67,8 +67,36 @@ const names = [
   "Sugarplum Peaks",
   "Midnight Flight",
   "My Snowpark",
+  "Jump Lab",
 ];
 let rails = [];
+let ghost = [],
+  slow = false,
+  lowPoint = 0,
+  editorCam = [0, 0],
+  focus = null;
+function trace() {
+  ghost = [];
+  if (!rails.length) return;
+  let sim = release(rails, start);
+  for (let i = 0; i < 3600; i++) {
+    if (i % 6 === 0) ghost.push([sim.x, sim.y, sim.a, !!sim.edge, sim.time]);
+    advance(sim, rails, 1 / 120);
+    if (
+      sim.crash ||
+      sim.y > lowPoint + 600 ||
+      (i > 120 && Math.hypot(sim.vx, sim.vy) < 0.001)
+    )
+      break;
+  }
+}
+function editHere() {
+  const [x, y] = focus || [rider.x, rider.y];
+  stop();
+  cam = [x - (W * 0.25) / z, y - (H * 0.15) / z];
+  view();
+}
+
 let level = 0,
   lines = [],
   start = [0, 0],
@@ -144,6 +172,13 @@ function rebuild() {
       ]);
     }
   }
+  lowPoint = rails.reduce((max, e) => Math.max(max, e.y, e.v), start[1]);
+  if (level >= 4) {
+    stars = [];
+    finish = null;
+  }
+  if (level >= 4 || historyBack.length || future.length) trace();
+  else ghost = [];
   total = stars.length;
   score = 0;
   particles = [];
@@ -228,17 +263,30 @@ function update() {
   let edit = mode === "edit",
     run = mode === "run";
   $("tools").hidden = $("zoom").hidden = !edit;
-  $("score").hidden = $("reset").hidden = edit;
+  $("score").hidden = edit || level >= 4;
+  $("reset").hidden = $("speed").hidden = edit;
+  $("here").hidden = mode !== "pause";
+  $("sandbox").hidden = !edit || level === 5;
+  $("scrubber").hidden = mode !== "pause" || !recording.length;
+  $("scrubber").max = Math.max(0, recording.length - 1);
+  $("scrubber").value = recording.length - 1;
   $("score").textContent = "★ " + score + " / " + total;
   $("ride").innerHTML =
-    icon("play") + (edit ? "Ride" : run ? "Pause" : "Resume");
+    icon("play") +
+    (edit
+      ? "Ride"
+      : run
+        ? "Pause"
+        : rider.crash && rider.time - rider.crash.time >= 0.8
+          ? "Retry"
+          : "Resume");
   $("ride").classList.toggle("running", run);
   $("undo").disabled = !historyBack.length;
   $("redo").disabled = !future.length;
 }
 function stop() {
   mode = "edit";
-  cam = start.slice();
+  cam = editorCam.slice();
   rebuild();
   view();
   say("");
@@ -258,6 +306,10 @@ function ride() {
       return;
     }
     pointers.clear();
+    editorCam = cam.slice();
+    focus = null;
+    recording = [];
+    acc = 0;
     rider = release(rails, start);
     cam = start.slice();
     curve = null;
@@ -266,9 +318,53 @@ function ride() {
     mode = "run";
     chime();
     say("");
-  } else mode = mode === "run" ? "pause" : "run";
+  } else {
+    if (
+      mode === "pause" &&
+      rider.crash &&
+      rider.time - rider.crash.time >= 0.8
+    ) {
+      stop();
+      ride();
+      return;
+    }
+    if (mode === "pause") {
+      recording.length = Number($("scrubber").value) + 1;
+      for (let p of stars) if (!p.got) delete p.collectedAt;
+      focus = null;
+    }
+    mode = mode === "run" ? "pause" : "run";
+  }
   update();
 }
+let recording = [];
+$("speed").onclick = () => {
+  $("speed").textContent = (slow = !slow) ? "¼×" : "1×";
+};
+$("sandbox").onclick = () => load(5);
+$("here").onclick = editHere;
+$("scrubber").oninput = (e) => {
+  let i = Number(e.target.value);
+  rider = { ...recording[i] };
+  if (rider.crash)
+    rider.crash = {
+      ...rider.crash,
+      body: rider.crash.body ? { ...rider.crash.body } : null,
+    };
+  focus = null;
+  particles = [];
+  score = 0;
+  for (let p of stars) {
+    p.got = p.collectedAt <= rider.time;
+    if (p.got) score++;
+  }
+  $("score").textContent = "★ " + score + " / " + total;
+  $("ride").innerHTML =
+    icon("play") +
+    (rider.crash && rider.time - rider.crash.time >= 0.8 ? "Retry" : "Resume");
+  cam = [rider.x, rider.y];
+  view();
+};
 $("ride").onclick = ride;
 bind("reset", "rotate-ccw", stop);
 function end(win) {
@@ -312,6 +408,25 @@ function end(win) {
 function tick(dt) {
   let r = rider;
   advance(r, rails, dt);
+  recording.push({
+    ...r,
+    crash: r.crash
+      ? { ...r.crash, body: r.crash.body ? { ...r.crash.body } : null }
+      : null,
+  });
+  if (r.crash) {
+    const age = r.time - r.crash.time;
+    if (age < dt) {
+      chime(-20);
+      say("Wipeout!");
+    }
+    if (age > 0.8) {
+      focus = [r.crash.x, r.crash.y];
+      mode = "pause";
+      update();
+    }
+    return;
+  }
   r.idle = Math.hypot(r.vx, r.vy) < 0.01 ? r.idle + dt : 0;
   if (r.idle > 1) {
     stop();
@@ -331,11 +446,12 @@ function tick(dt) {
     if (
       !p.got &&
       Math.hypot(
-        r.x + 30 * Math.sin(r.a) - p[0],
-        r.y - 30 * Math.cos(r.a) - p[1],
+        r.x + (r.edge ? 30 * Math.sin(r.a) : 0) - p[0],
+        r.y - (r.edge ? 30 * Math.cos(r.a) : 30) - p[1],
       ) < 52
     ) {
       p.got = true;
+      p.collectedAt = r.time;
       score++;
       chime([0, 4, 7, 12, 7, 4][score % 6]);
       update();
@@ -351,11 +467,20 @@ function tick(dt) {
     }
   cam[0] += (r.x - cam[0]) * dt * 7;
   cam[1] += (r.y - cam[1]) * dt * 7;
+  if (level >= 4 && (r.y > lowPoint + 410 || r.time > 120)) {
+    const site = recording.findLast((q) => q.edge) || recording[0];
+    focus = [
+      site.x + site.vx * 0.32,
+      site.y + site.vy * 0.32 + (G * 0.32 * 0.32) / 2,
+    ];
+    editHere();
+    return;
+  }
   if (finish && Math.hypot(r.x - finish[0], r.y - finish[1]) < 14)
     return end(true);
   if (
     r.y > Math.max(start[1], finish?.[1] || 0) + 1100 ||
-    r.x > (finish?.[0] || 0) + 250 ||
+    (finish && r.x > finish[0] + 250) ||
     r.time > 180
   )
     end(false);
@@ -372,7 +497,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>Start on a downhill slope. Gravity powers the ride. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>Draw a landing under the gold dots in Jump Lab. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -410,7 +535,7 @@ for (let [id, img, title, fn] of [
             select("pencil");
           },
         ],
-        ...(level < 4
+        ...(level !== 4
           ? [["Restore original course", () => load(level, true)]]
           : []),
       ]),
@@ -653,6 +778,20 @@ function draw(t) {
     c.restore();
     path(l, "#fff", 9);
   }
+  if (mode === "edit" && ghost.length) {
+    c.save();
+    for (let i = 0; i < ghost.length; i++) {
+      let [x, y, a, grounded] = ghost[i];
+      if (grounded || x * z + ox < 0 || x * z + ox > W) continue;
+      dot(x, y, 3.5 / z, "#ffdf80");
+      if (i % 7 === 0) {
+        c.globalAlpha = 0.32;
+        santa(x, y, a, t);
+        c.globalAlpha = 1;
+      }
+    }
+    c.restore();
+  }
   if (draft.length > 1) {
     path(draft, "#ffda64", 7);
     for (let p of [draft[0], draft.at(-1)]) dot(...p, 7, "white");
@@ -696,7 +835,19 @@ function draw(t) {
   }
   if (lines.length) {
     if (mode === "edit") santa(...start, release(rails, start).a, t);
-    else santa(rider.x, rider.y, rider.a, t);
+    else if (rider.crash) {
+      const q = rider.crash,
+        body = q.body || q;
+      santa(rider.x, rider.y, rider.a, t, "sled");
+      const a = q.angle ?? q.a;
+      santa(
+        body.x - 29 * Math.sin(a),
+        body.y + 29 * Math.cos(a) - (body.edge ? 22 : 0),
+        a,
+        t,
+        "rider",
+      );
+    } else santa(rider.x, rider.y, rider.a, t);
   } else {
     c.fillStyle = "white";
     c.textAlign = "center";
@@ -735,7 +886,7 @@ function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (mode === "run" && !dialog.open) {
-    acc += dt;
+    acc += dt * (slow ? 0.25 : 1);
     while (acc >= 1 / 120 && mode === "run") {
       tick(1 / 120);
       acc -= 1 / 120;
@@ -750,6 +901,14 @@ function frame(now) {
     view();
   }
   if (mode === "edit" && !dialog.open) edgeScroll(dt);
+  $("hint").hidden = !(
+    mode === "edit" &&
+    level === 5 &&
+    lines.length === 1 &&
+    !gesture &&
+    !historyBack.length &&
+    cam[0] === 0
+  );
   $("stats").hidden = mode === "edit";
   if (mode !== "edit")
     $("stats").textContent =
@@ -757,10 +916,13 @@ function frame(now) {
       " g  ·  " +
       rider.loops +
       " " +
-      (rider.loops === 1 ? "loop" : "loops");
+      (rider.loops === 1 ? "loop" : "loops") +
+      " · " +
+      rider.flips +
+      " flips";
   draw(now / 1000);
   requestAnimationFrame(frame);
 }
 resize();
-load(0);
+load(5);
 requestAnimationFrame(frame);

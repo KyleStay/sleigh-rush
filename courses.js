@@ -8,6 +8,16 @@ function loopPoints(x, y, r) {
 }
 function generate(i) {
   if (i === 4) return [];
+  if (i === 5) {
+    // An unfinished ski jump. The player draws whatever comes next.
+    let points = [];
+    for (let j = 0; j <= 100; j++) {
+      let t = j / 100;
+      points.push([210 * t, 160 * (1 - (1 - t) ** 2) - 54 * t * t]);
+    }
+    points.push([228, 106 - (18 * 108) / 210]);
+    return [points];
+  }
   const courses = [
     [355, 0.78, 116, "jump", 102, 128],
     [465, 1.06, 164, 119, "big", 150, 107],
@@ -56,7 +66,13 @@ function generate(i) {
     } else {
       // Symmetric takeoff and landing, separated by the natural flight range.
       const angle = feature === "big" ? 0.86 : 0.54,
-        r = depth * 0.59;
+        // Pick a radius whose launch angular velocity gives one rotation
+        // between the two ramp tangents during unpowered flight.
+        r =
+          (4 * y * Math.sin(angle)) /
+          (2 * Math.PI -
+            2 * angle +
+            4 * (1 - Math.cos(angle)) * Math.sin(angle));
       arc(r, 0, -angle);
       const takeoff = angle - angle / (2 * Math.ceil((r * angle) / 3));
       const range = 2 * y * Math.sin(2 * takeoff);

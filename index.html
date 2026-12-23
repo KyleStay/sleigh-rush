@@ -26,6 +26,7 @@
         ><button id="full" title="Full screen"></button>
       </div>
     </header>
+    <div id="hint" hidden>Draw a landing under the gold dots</div>
     <div id="message" role="status"></div>
     <div id="stats" class="panel" hidden></div>
     <div id="zoom" class="panel">
@@ -33,10 +34,21 @@
       ><button id="home" title="Center track"></button
       ><button id="minus" title="Zoom out"></button>
     </div>
+    <aside id="review">
+      <input
+        aria-label="Replay time"
+        type="range"
+        id="scrubber"
+        min="0"
+        hidden
+      /><button id="here" hidden>Edit here</button>
+    </aside>
+    <button id="sandbox" hidden>Jump Lab</button>
     <footer>
       <button id="ride"></button>
       <div class="panel" id="tools"></div>
       <div id="score" class="panel"></div>
+      <button id="speed" title="Slow motion" hidden>1×</button>
       <button id="reset" title="Back to editor"></button>
     </footer>
     <dialog>

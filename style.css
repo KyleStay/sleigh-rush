@@ -381,3 +381,72 @@ section button:first-of-type {
     font-size: 14px;
   }
 }
+#review,
+#sandbox {
+  position: fixed;
+  bottom: calc(105px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#sandbox,
+#here {
+  width: 108px;
+  white-space: nowrap;
+}
+#sandbox {
+  bottom: auto;
+  top: calc(84px + env(safe-area-inset-top));
+}
+#scrubber {
+  width: min(46vw, 390px);
+  accent-color: #ffda64;
+}
+#speed {
+  font-size: 17px;
+}
+@media (max-width: 650px) {
+  #sandbox {
+    top: calc(125px + env(safe-area-inset-top));
+  }
+  footer:has(#tools[hidden]) #ride {
+    width: 98px;
+    font-size: 18px;
+  }
+  #reset,
+  #speed {
+    width: 42px;
+    height: 44px;
+  }
+  #score {
+    padding: 0 6px;
+    font-size: 14px;
+  }
+}
+@media (max-height: 500px) {
+  #review {
+    bottom: 65px;
+  }
+  #sandbox {
+    top: 56px;
+    height: 34px;
+  }
+}
+#hint {
+  position: fixed;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffedb1;
+  text-shadow: 0 2px 5px #192145;
+  font-size: clamp(14px, 2vw, 18px);
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (max-height: 500px) {
+  #hint {
+    top: 18%;
+  }
+}

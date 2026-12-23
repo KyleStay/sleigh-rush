@@ -38,8 +38,10 @@ function railsFor(lines) {
       }
     }
   for (let e of rails) {
-    const n = e.next || e,
-      p = e.prev || e;
+    // Kinks are discrete collisions, so omit them from smooth curvature.
+    const smooth = (q) => q && e.tx * q.tx + e.ty * q.ty >= Math.cos(0.14);
+    const n = smooth(e.next) ? e.next : e,
+      p = smooth(e.prev) ? e.prev : e;
     const turn = Math.atan2(
       p.tx * n.ty - p.ty * n.tx,
       p.tx * n.tx + p.ty * n.ty,
@@ -61,6 +63,9 @@ function release(rails, [x, y]) {
     load: 0,
     peak: 0,
     air: 0,
+    spin: 0,
+    flight: 0,
+    flips: 0,
     idle: 0,
     turn: 0,
     loops: 0,
@@ -114,16 +119,63 @@ function fly(r, rails, dt) {
   r.y += r.vy * best + (G * best * best) / 2;
   r.vy += G * best;
   r.air += best;
+  r.flight += best;
+  r.a += r.spin * best;
   r.load = 0;
   if (hit) {
+    const impact = r.vy * hit.tx - r.vx * hit.ty;
+    if (
+      impact > 350 ||
+      (r.flight > 0.18 && Math.cos(r.a - Math.atan2(hit.ty, hit.tx)) < 0)
+    )
+      wipeout(r);
+    else if (r.flight > 0.18)
+      r.flips += Math.floor(
+        (Math.abs(r.spin * r.flight) + 1.85) / (Math.PI * 2),
+      );
+    r.flight = 0;
     r.edge = hit;
     r.s = offset;
     r.speed = r.vx * hit.tx + r.vy * hit.ty;
+    r.vx = r.speed * hit.tx;
+    r.vy = r.speed * hit.ty;
   }
   return dt - best;
 }
+function wipeout(r) {
+  if (!r.detached && !r.crash)
+    r.crash = {
+      x: r.x,
+      y: r.y,
+      vx: r.vx,
+      vy: r.vy,
+      a: r.a,
+      time: r.time,
+      spin: r.spin - r.vx / 70,
+    };
+}
 function advance(r, rails, dt) {
   r.time += dt;
+  // The separated rider keeps his incoming velocity and can land independently.
+  if (r.crash) {
+    const q = r.crash;
+    if (!q.body) {
+      const body = release(
+        [],
+        [q.x + 29 * Math.sin(q.a), q.y - 29 * Math.cos(q.a)],
+      );
+      Object.assign(body, {
+        vx: q.vx,
+        vy: q.vy,
+        a: q.a,
+        spin: q.spin,
+        detached: true,
+      });
+      q.body = body;
+    }
+    advance(q.body, rails, dt);
+    q.angle = (q.angle ?? q.a) + q.spin * dt;
+  }
   // Solve along each chord under constant tangential acceleration. At a
   // smooth joint rotate the velocity, preserving its magnitude exactly.
   for (let step = 0; step < 100 && dt > 1e-10; step++) {
@@ -136,6 +188,7 @@ function advance(r, rails, dt) {
       a = G * e.ty;
     r.load = e.tx - (v * v * e.curve) / G;
     if (r.load < -1e-7) {
+      r.spin = v * e.curve;
       r.edge = null;
       continue;
     }
@@ -161,12 +214,39 @@ function advance(r, rails, dt) {
     dt -= t;
     if (t === exit) {
       r.edge = dir > 0 ? e.next : e.prev;
-      if (r.edge) r.s = dir > 0 ? 0 : r.edge.length;
+      if (r.edge) {
+        const n = r.edge;
+        r.s = dir > 0 ? 0 : n.length;
+        const dot = e.tx * n.tx + e.ty * n.ty;
+        // A kink is an impact or a takeoff, never a speed-preserving redirect.
+        if (dot < Math.cos(0.14)) {
+          const inward = r.vy * n.tx - r.vx * n.ty;
+          if (inward < 0) {
+            r.edge = null;
+            r.spin = 0;
+          } else {
+            if (inward > 350) wipeout(r);
+            r.speed *= Math.max(0, dot);
+            r.vx = r.speed * n.tx;
+            r.vy = r.speed * n.ty;
+          }
+        }
+      } else {
+        const prev = dir > 0 ? e.prev : e.next;
+        r.spin = prev
+          ? (r.speed *
+              Math.atan2(
+                prev.tx * e.ty - prev.ty * e.tx,
+                prev.tx * e.tx + prev.ty * e.ty,
+              ) *
+              dir *
+              2) /
+            (prev.length + e.length)
+          : 0;
+      }
     }
   }
-  let target = r.edge
-    ? Math.atan2(r.edge.ty, r.edge.tx)
-    : Math.atan2(r.vy, r.vx);
+  let target = r.edge ? Math.atan2(r.edge.ty, r.edge.tx) : r.a;
   let delta = Math.atan2(Math.sin(target - r.a), Math.cos(target - r.a));
   r.a += delta;
   if (r.edge) {

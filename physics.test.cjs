@@ -23,17 +23,12 @@ assert.equal(
   ).x,
   0,
 );
-assert.ok(
-  run(
-    [
-      [0, 0],
-      [100, 100],
-      [300, -100],
-    ],
-    1.7,
-  ).vx < 0,
-);
-let flat = run(
+const hill = Array.from({ length: 201 }, (_, i) => [
+  i * 2,
+  100 * Math.sin((i * Math.PI) / 180),
+]);
+assert.ok(run(hill, 2.3).vx < 0);
+const sharp = run(
   [
     [0, 0],
     [100, 100],
@@ -41,9 +36,33 @@ let flat = run(
   ],
   8,
 );
-assert.ok(Math.abs(flat.vx - Math.sqrt(2 * G * 100)) < 1e-7);
-let short = run([[0, 0], [100, 140], ...loopPoints(300, 140, 100)], 2.2);
-assert.ok(short.air > 0 && short.loops === 0);
+assert.ok(Math.abs(sharp.vx - Math.sqrt(G * 100)) < 1e-7);
+const flat = run(
+  [
+    [0, 0],
+    [100, 100],
+    [5000, 100],
+  ],
+  1,
+);
+assert.ok(Math.abs(flat.vx - sharp.vx) < 1e-7);
+const crash = run(
+  [
+    [0, 0],
+    [100, 300],
+    [5000, 300],
+  ],
+  1.2,
+);
+assert.ok(crash.crash);
+const short = run([[0, 0], [100, 140], ...loopPoints(300, 140, 100)], 2.8);
+assert.ok(short.loops === 0);
+const launch = run(generate(5)[0], 1.2);
+assert.ok(!launch.edge);
+const flight = run(generate(5)[0], 1.7);
+assert.ok(Math.abs(flight.vx - launch.vx) < 1e-7);
+assert.ok(Math.abs(flight.vy - launch.vy - G * 0.5) < 1e-7);
+assert.ok(Math.abs(flight.a - launch.a - launch.spin * 0.5) < 1e-7);
 for (let i = 0; i < 4; i++) {
   const rails = railsFor(generate(i)),
     r = release(rails, [0, 0]);
@@ -59,6 +78,8 @@ for (let i = 0; i < 4; i++) {
   }
   assert.ok(r.x >= rails.at(-1).u - 5);
   assert.equal(r.loops, [3, 4, 5, 7][i]);
+  assert.ok(!r.crash);
+  assert.equal(r.flips, i < 2 ? 1 : 2);
   assert.ok(r.peak > 6 && r.peak < 9);
 }
 console.log("Gravity, energy, rollback, detachment and all 19 loops passed");
