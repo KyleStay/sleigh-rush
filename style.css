@@ -382,7 +382,7 @@ section button:first-of-type {
   }
 }
 #review,
-#sandbox {
+#courseActions {
   position: fixed;
   bottom: calc(105px + env(safe-area-inset-bottom));
   left: 50%;
@@ -391,12 +391,13 @@ section button:first-of-type {
   align-items: center;
   gap: 10px;
 }
+#restoreLevel,
 #sandbox,
 #here {
   width: 108px;
   white-space: nowrap;
 }
-#sandbox {
+#courseActions {
   bottom: auto;
   top: calc(84px + env(safe-area-inset-top));
 }
@@ -408,7 +409,7 @@ section button:first-of-type {
   font-size: 17px;
 }
 @media (max-width: 650px) {
-  #sandbox {
+  #courseActions {
     top: calc(125px + env(safe-area-inset-top));
   }
   footer:has(#tools[hidden]) #ride {
@@ -429,7 +430,7 @@ section button:first-of-type {
   #review {
     bottom: 65px;
   }
-  #sandbox {
+  #courseActions {
     top: 56px;
     height: 34px;
   }
@@ -453,4 +454,32 @@ section button:first-of-type {
 #zoom #ghost[aria-pressed="true"] {
   color: #ffe08a;
   background: #ffffff19;
+}
+
+#progress {
+  appearance: none;
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: #17254f;
+  accent-color: #ffcf54;
+}
+#progress::-webkit-progress-bar {
+  background: #17254f;
+}
+#progress::-webkit-progress-value {
+  background: #ffcf54;
+}
+#courseActions {
+  pointer-events: none;
+}
+#courseActions button {
+  height: 36px;
+  font-size: 14px;
+}
+#courseActions:has(#sandbox[hidden]):has(#restoreLevel[hidden]) {
+  display: none;
 }

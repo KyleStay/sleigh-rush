@@ -63,7 +63,7 @@ const flight = run(generate(5)[0], 1.7);
 assert.ok(Math.abs(flight.vx - launch.vx) < 1e-7);
 assert.ok(Math.abs(flight.vy - launch.vy - G * 0.5) < 1e-7);
 assert.ok(Math.abs(flight.a - launch.a - launch.spin * 0.5) < 1e-7);
-for (let i = 0; i < 4; i++) {
+for (let i of [0, 1, 2, 3, 6, 7, 8]) {
   const rails = railsFor(generate(i)),
     r = release(rails, [0, 0]);
   assert.equal(r.vx, 0);
@@ -71,10 +71,13 @@ for (let i = 0; i < 4; i++) {
     maxLean = 0,
     longestFall = 0;
   const crossed = new Set();
+  let reverseCatches = 0;
 
-  for (let j = 0; j < 10800 && r.x < rails.at(-1).u - 5; j++) {
-    const air = r.air;
+  for (let j = 0; j < 54000 && r.x < rails.at(-1).u - 5; j++) {
+    const air = r.air,
+      airborne = !r.edge;
     advance(r, rails, 1 / 120);
+    if (airborne && r.edge && r.vx < 0 && r.edge.tx < 0) reverseCatches++;
     maxLean = Math.max(maxLean, r.lean);
     longestFall = Math.max(longestFall, r.flight);
     if (r.edge?.gate) crossed.add(r.edge.gate.trigger);
@@ -84,12 +87,13 @@ for (let i = 0; i < 4; i++) {
     previous = energy;
   }
   assert.ok(r.x >= rails.at(-1).u - 5);
-  assert.equal(r.loops, [6, 7, 8, 11][i]);
+  assert.equal(r.loops, [6, 7, 8, 11, 0, 0, 24, 29, 37][i]);
   assert.ok(!r.crash);
   assert.ok(maxLean > 0.62 && maxLean < 1);
   assert.ok(longestFall > 1.8);
-  assert.equal(crossed.size, i + 3);
-  assert.equal(Object.keys(r.switches).length, i + 3);
+  if (i >= 6) assert.equal(reverseCatches, i - 3);
+  assert.equal(crossed.size, [3, 4, 5, 6, 0, 0, 8, 8, 10][i]);
+  assert.equal(Object.keys(r.switches).length, [3, 4, 5, 6, 0, 0, 8, 8, 10][i]);
   // Start beyond the switch and verify the open bridge cannot support a rider.
   const gate = rails.gates[0];
   const lip = gate.trigger + gate.span;
@@ -98,10 +102,10 @@ for (let i = 0; i < 4; i++) {
   for (let j = 0; j < 60; j++) advance(bypass, rails, 1 / 120);
   assert.ok(!bypass.edge && bypass.y > gate.y + 20);
 
-  assert.equal(r.flips, [2, 3, 4, 5][i]);
+  assert.equal(r.flips, [2, 3, 4, 5, 0, 0, 15, 22, 29][i]);
   assert.ok(r.peak > 6 && r.peak < 14);
 }
-console.log("Gravity, energy, rollback, detachment and all 32 loops passed");
+console.log("Gravity, energy, rollback, detachment and all 122 loops passed");
 
 // The same arch can carry a slow sled on top and a fast inverted one below.
 // Aim each ballistic trajectory at the apex after 50 ms.

@@ -151,7 +151,12 @@ function background(theme) {
     ["#081e48", "#125377", "#45bab5", "#ffc895"],
     ["#271557", "#683b99", "#d56698", "#ffbb83"],
     ["#091939", "#20487f", "#519ecd", "#fadaee"],
-  ][theme % 4];
+    ["#081e48", "#125377", "#45bab5", "#ffc895"],
+    ["#271557", "#683b99", "#d56698", "#ffbb83"],
+    ["#351637", "#98344e", "#ee8276", "#ffdb8d"],
+    ["#0d143b", "#353482", "#9967c0", "#faabac"],
+    ["#081e39", "#104b69", "#4a9eb0", "#ffbfa5"],
+  ][theme];
   colors.forEach((v, i) => g.addColorStop([0, 0.32, 0.57, 0.76][i], v));
   box(0, 0, W, H, g);
   for (let i = 0; i < (W * H) / 2700; i++) {
@@ -159,6 +164,45 @@ function background(theme) {
       y = H * rand() * 0.65;
     dot(x, y, rand() * 1.3, "#fff9");
     if (i % 14 === 0) star(x, y, 2 + rand() * 4, 4, "#fffada");
+  }
+  if (theme === 8) {
+    // Long, softly layered curtains of polar light.
+    for (let j = 0; j < 3; j++)
+      for (let x = 0; x < W; x += 2) {
+        const u = x / W;
+        const edge =
+          H *
+          (0.24 +
+            j * 0.062 +
+            0.07 * Math.sin(7 * u + j * 0.6) +
+            0.024 * Math.cos(16 * u + j));
+        const ribbon = c.createLinearGradient(0, edge - H * 0.24, 0, edge + 15);
+        ribbon.addColorStop(0, "transparent");
+        ribbon.addColorStop(0.9, ["#79ffcf6b", "#54fae657", "#cb99ff57"][j]);
+        ribbon.addColorStop(1, "transparent");
+        box(x, edge - H * 0.24, 2, H * 0.24 + 15, ribbon);
+      }
+  }
+  if (theme === 6) {
+    for (let j = 0; j <= 40; j++) {
+      let x = (j * W) / 40,
+        y = H * (0.095 + 0.09 * Math.abs(Math.sin((j * Math.PI) / 20)));
+      if (j > 0)
+        path(
+          [
+            [
+              ((j - 1) * W) / 40,
+              H * (0.095 + 0.09 * Math.abs(Math.sin(((j - 1) * Math.PI) / 20))),
+            ],
+            [x, y],
+          ],
+          "#301438",
+          2,
+        );
+      const col = ["#ff7081", "#ffdb64", "#87ffdf"][j % 3];
+      glow(x, y + 6, 16, col);
+      dot(x, y + 6, 3.5, col);
+    }
   }
   let mx = W * 0.81,
     my = H * (W < 650 ? 0.245 : 0.215),
@@ -566,4 +610,51 @@ function drawMachine(g, age) {
   box(0, -5, B, 9, cream, 3);
   for (let i = 8; i < B - 5; i += 23) dot(i, 10, 4, lift === 1 ? mint : gold);
   c.restore();
+}
+function wreath(x, y, time) {
+  c.save();
+  c.translate(x, y);
+  const radius = Math.max(64, 39 / z);
+  c.scale(radius / 65, radius / 65);
+  for (let j = 0; j < 32; j++) {
+    c.rotate(Math.PI / 16);
+    dot(0, 65, 10, j % 2 ? "#157169" : "#074850");
+    if (j % 2 === 0) {
+      const color = ["#ff3456", "#ffe697", "#52ffde"][j % 3];
+      glow(0, 65, 14, color);
+      dot(0, 65, 4 + Math.sin(time * 6 + j), color);
+    }
+  }
+  path(
+    [
+      [-19, -78],
+      [18, -55],
+      [19, -79],
+      [-19, -56],
+    ],
+    "#fb3a51",
+  );
+  dot(0, -66, 6, "#ffc854");
+  c.restore();
+}
+
+function comets(t) {
+  for (let i = 0; i < 5; i++) {
+    let phase = (t * 0.16 + i * 0.213) % 1;
+    const x = W * (1.35 - 1.7 * phase),
+      y = H * (0.03 + i * 0.058 + phase * 0.28);
+    const tail = c.createLinearGradient(x, y, x + W * 0.16, y - H * 0.026);
+    tail.addColorStop(0, "#fff7df");
+    tail.addColorStop(1, "transparent");
+    path(
+      [
+        [x, y],
+        [x + W * 0.16, y - H * 0.026],
+      ],
+      tail,
+      2,
+    );
+    glow(x, y, 13, "#ffd3a5");
+    star(x, y, 5, 4, "#fffcec");
+  }
 }

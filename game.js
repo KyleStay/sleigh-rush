@@ -68,7 +68,32 @@ const names = [
   "Midnight Flight",
   "My Snowpark",
   "Jump Lab",
+  "Holly Helix",
+  "Comet Run",
+  "Polar Odyssey",
 ];
+const courseOrder = [0, 1, 2, 3, 6, 7, 8, 4, 5];
+const durations = [
+  "0:34",
+  "0:37",
+  "0:47",
+  "0:59",
+  "",
+  "",
+  "2:20",
+  "3:47",
+  "5:15",
+];
+const sandbox = () => level === 4 || level === 5;
+const nextId = (step) =>
+  courseOrder[
+    (courseOrder.indexOf(level) + step + courseOrder.length) %
+      courseOrder.length
+  ];
+let rings = [],
+  original = [],
+  lineBounds = new Map(),
+  starBins = new Map();
 const fallLimit = 16000;
 let rails = [];
 let ghost = [],
@@ -95,7 +120,7 @@ function trace(track = rails, origin = start) {
       : track.reduce((m, e) => Math.max(m, e.y, e.v), origin[1]);
   let idle = 0,
     wasGrounded = !!sim.edge;
-  for (let i = 0; i < (level >= 4 ? 14400 : 21600); i++) {
+  for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
     const ground = !!sim.edge;
     const landing = ground && !wasGrounded;
     const done =
@@ -214,9 +239,47 @@ let level = 0,
   curve,
   dirty = false;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function pristine() {
+  return (
+    start[0] === 0 &&
+    start[1] === 0 &&
+    lines.length === original.length &&
+    lines.every((l, i) => l === original[i])
+  );
+}
+function resetLevel() {
+  if (mode !== "edit") stop();
+  remember();
+  lines = original.slice();
+  start = [0, 0];
+  cam = [0, 0];
+  zoom = 1;
+  draft = [];
+  curve = null;
+  gesture = null;
+  select("pencil");
+  rebuild();
+  view();
+  save();
+  say("Level reset");
+}
+function confirmReset() {
+  modal(
+    "Reset level?",
+    "Restore " +
+      names[level] +
+      " and its starting point. You can undo this until you leave the level.",
+    [
+      ["Reset level", resetLevel],
+      ["Cancel", () => {}],
+    ],
+  );
+}
+$("restoreLevel").onclick = confirmReset;
 function save() {
   try {
-    localStorage.setItem("rush" + level, JSON.stringify({ lines, start }));
+    if (pristine()) localStorage.removeItem("rush" + level);
+    else localStorage.setItem("rush" + level, snapshot());
   } catch {
     say("Storage full. Changes are temporary.");
   }
@@ -225,12 +288,28 @@ function rebuild() {
   stars = [];
   rails = railsFor(lines);
   finish = null;
+  lineBounds = new Map();
   for (let line of lines) {
+    let min = Infinity,
+      max = -Infinity;
+    for (const p of line) {
+      min = Math.min(min, p[0]);
+      max = Math.max(max, p[0]);
+    }
+    lineBounds.set(line, [min, max]);
     let d = 0;
     for (let j = 1; j < line.length; j++) {
       let p = line[j];
       d += dist(p, line[j - 1]);
-      if (!line[0][2] && d > 123 && p[0] > start[0] && dist(p, start) > 85) {
+      if (
+        !line[0][2] &&
+        d >
+          (level >= 6
+            ? Math.max(155, Math.sqrt(Math.max(0, p[1])) * 7)
+            : 123) &&
+        p[0] > start[0] &&
+        dist(p, start) > 85
+      ) {
         let a = Math.atan2(p[1] - line[j - 1][1], p[0] - line[j - 1][0]);
         if (line.at(-1)[0] < line[0][0]) a += Math.PI;
         stars.push([p[0] + 42 * Math.sin(a), p[1] - 42 * Math.cos(a)]);
@@ -243,41 +322,56 @@ function rebuild() {
     }
   }
   // Place stars along the ballistic arc over gaps between ramps.
-  for (let e of rails) {
-    if (e.next || e.ty >= 0 || e.tx <= 0 || e.v <= start[1]) continue;
-    const speed = Math.sqrt(2 * G * (e.v - start[1]));
-    const span = (-2 * speed * e.ty) / G;
-    const range = span * speed * e.tx;
-    if (
-      !rails.some(
-        (n) =>
-          !n.prev &&
-          Math.abs(n.x - e.u - range) < 35 &&
-          Math.abs(n.y - e.v) < 40,
+  if (level < 6)
+    for (let e of rails) {
+      if (e.next || e.ty >= 0 || e.tx <= 0 || e.v <= start[1]) continue;
+      const speed = Math.sqrt(2 * G * (e.v - start[1]));
+      const span = (-2 * speed * e.ty) / G;
+      const range = span * speed * e.tx;
+      if (
+        !rails.some(
+          (n) =>
+            !n.prev &&
+            Math.abs(n.x - e.u - range) < 35 &&
+            Math.abs(n.y - e.v) < 40,
+        )
       )
-    )
-      continue;
-    for (let j = 1; j < range / 135; j++) {
-      const t = (span * j) / Math.ceil(range / 135);
-      stars.push([
-        e.u + speed * e.tx * t,
-        e.v + speed * e.ty * t + (G * t * t) / 2 - 32,
-      ]);
+        continue;
+      for (let j = 1; j < range / 135; j++) {
+        const t = (span * j) / Math.ceil(range / 135);
+        stars.push([
+          e.u + speed * e.tx * t,
+          e.v + speed * e.ty * t + (G * t * t) / 2 - 32,
+        ]);
+      }
     }
-  }
   lowPoint = rails.reduce((max, e) => Math.max(max, e.y, e.v), start[1]);
-  if (level >= 4) {
+  if (sandbox()) {
     stars = [];
     finish = null;
   }
   trace();
+  if (finish) for (const [x, y] of rings) stars.push([x, y, true]);
+  starBins = new Map();
+  for (const p of stars) {
+    const bin = Math.floor(p[0] / 512);
+    if (!starBins.has(bin)) starBins.set(bin, []);
+    starBins.get(bin).push(p);
+  }
   total = stars.length;
   score = 0;
   particles = [];
   update();
 }
 function snapshot() {
-  return JSON.stringify({ lines, start });
+  // Keep unmodified generated strokes by index, even on multi-minute tracks.
+  return JSON.stringify({
+    lines: lines.map((l) => {
+      const i = original.indexOf(l);
+      return i < 0 ? l : i;
+    }),
+    start,
+  });
 }
 function remember() {
   historyBack.push(snapshot());
@@ -286,6 +380,7 @@ function remember() {
 }
 function restore(state) {
   ({ lines, start } = JSON.parse(state));
+  lines = lines.map((l) => (typeof l === "number" ? original[l] : l));
   rebuild();
   save();
 }
@@ -307,7 +402,9 @@ function load(i, fresh = false) {
   curve = null;
   draft = [];
   gesture = null;
-  lines = generate(level);
+  rings = [];
+  original = generate(level, rings);
+  lines = original.slice();
   start = [0, 0];
   let data;
   try {
@@ -356,10 +453,12 @@ function update() {
   let edit = mode === "edit",
     run = mode === "run";
   $("tools").hidden = $("zoom").hidden = !edit;
-  $("score").hidden = edit || level >= 4;
+  $("score").hidden = edit || sandbox();
   $("reset").hidden = $("speed").hidden = edit;
   $("here").hidden = mode !== "pause";
   $("sandbox").hidden = !edit || level === 5;
+  $("restoreLevel").hidden = !edit || level === 4 || pristine();
+  $("progress").hidden = edit || !finish;
   $("scrubber").hidden = mode !== "pause" || !recording.length;
   $("scrubber").max = Math.max(0, recording.length - 1);
   $("scrubber").value = recording.length - 1;
@@ -472,7 +571,7 @@ function end(win) {
   if (win) [0, 4, 7, 12].forEach((n, i) => setTimeout(() => chime(n), i * 115));
   modal(
     win ? "Finish!" : "Off the track",
-    (level < 4 ? Object.keys(rider.switches).length + " bridges · " : "") +
+    (!sandbox() ? Object.keys(rider.switches).length + " bridges · " : "") +
       rider.loops +
       " loops · " +
       rider.peak.toFixed(1) +
@@ -485,8 +584,8 @@ function end(win) {
       " stars collected" +
       (win ? " · Best " + best : ""),
     [
-      ...(win && level < 4
-        ? [["Next course", () => load((level + 1) % 4)]]
+      ...(win && !sandbox()
+        ? [["Next course", () => load(level === 8 ? 0 : nextId(1))]]
         : []),
       [
         "Ride again",
@@ -545,33 +644,38 @@ function tick(dt) {
       0.35,
       "#fff",
     ]);
-  for (let p of stars)
-    if (
-      !p.got &&
-      Math.abs(p[0] - r.x) < 90 &&
-      Math.hypot(
-        r.x + (r.edge ? 30 * Math.sin(r.a) : 0) - p[0],
-        r.y - (r.edge ? 30 * Math.cos(r.a) : 30) - p[1],
-      ) < 52
-    ) {
-      p.got = true;
-      p.collectedAt = r.time;
-      score++;
-      chime([0, 4, 7, 12, 7, 4][score % 6]);
-      update();
-      for (let k = 0; k < 10; k++)
-        particles.push([
-          p[0],
-          p[1],
-          Math.random() * 260 - 130,
-          Math.random() * 280 - 200,
-          0.5,
-          "#ffdf68",
-        ]);
-    }
+  for (
+    let k = Math.floor((r.x - 90) / 512);
+    k <= Math.floor((r.x + 90) / 512);
+    k++
+  )
+    for (let p of starBins.get(k) || [])
+      if (
+        !p.got &&
+        Math.abs(p[0] - r.x) < 90 &&
+        Math.hypot(
+          r.x + (r.edge ? 30 * Math.sin(r.a) : 0) - p[0],
+          r.y - (r.edge ? 30 * Math.cos(r.a) : 30) - p[1],
+        ) < 52
+      ) {
+        p.got = true;
+        p.collectedAt = r.time;
+        score++;
+        chime([0, 4, 7, 12, 7, 4][score % 6]);
+        update();
+        for (let k = 0; k < (p[2] ? 32 : 10); k++)
+          particles.push([
+            p[0],
+            p[1],
+            Math.random() * 260 - 130,
+            Math.random() * 280 - 200,
+            0.5,
+            p[2] ? ["#fa4261", "#ffda66", "#70ffd5"][k % 3] : "#ffdf68",
+          ]);
+      }
   cam[0] += (r.x + r.vx * 0.084 - cam[0]) * dt * 8;
   cam[1] += (r.y + r.vy * 0.105 - cam[1]) * dt * 8;
-  if (level >= 4 && (r.y > lowPoint + fallLimit || r.time > 120)) {
+  if (sandbox() && (r.y > lowPoint + fallLimit || r.time > 120)) {
     const site = recording.findLast((q) => q.edge) || recording[0];
     focus = [
       site.x + site.vx * 0.32,
@@ -582,16 +686,18 @@ function tick(dt) {
   }
   if (finish && Math.hypot(r.x - finish[0], r.y - finish[1]) < 14)
     return end(true);
-  if (r.y > lowPoint + fallLimit || r.time > 180) end(false);
+  if (r.y > lowPoint + fallLimit || r.time > 450) end(false);
 }
-bind("prev", "chevron-left", () => load(level - 1));
-bind("next", "chevron-right", () => load(level + 1));
+bind("prev", "chevron-left", () => load(nextId(-1)));
+bind("next", "chevron-right", () => load(nextId(1)));
 bind("course", "map", () =>
-  modal(
-    "Choose a course",
-    "",
-    names.map((s, i) => [s, () => load(i)]),
-  ),
+  modal("Choose a course", "", [
+    ...[6, 7, 8, 0, 1, 2, 3, 4, 5].map((i) => [
+      names[i] + (durations[i] ? "   ·   " + durations[i] : ""),
+      () => load(i),
+    ]),
+    ...(level !== 4 ? [["Reset current level", confirmReset]] : []),
+  ]),
 );
 bind("help", "circle-help", () =>
   modal(
@@ -634,9 +740,7 @@ for (let [id, img, title, fn] of [
             select("pencil");
           },
         ],
-        ...(level !== 4
-          ? [["Restore original course", () => load(level, true)]]
-          : []),
+        ...(level !== 4 ? [["Reset level", confirmReset]] : []),
       ]),
   ],
 ]) {
@@ -698,6 +802,10 @@ function erase(p) {
   for (let l of lines) {
     if (l[0][2]) {
       if (!l.some((q) => dist(p, q) < 19 / z)) out.push(l);
+      continue;
+    }
+    if (!l.some((q) => dist(p, q) < 19 / z)) {
+      out.push(l);
       continue;
     }
     let chunk = [];
@@ -852,6 +960,7 @@ onkeydown = (e) => {
 };
 function draw(t) {
   c.drawImage(sky, 0, 0, W, H);
+  if (level === 7) comets(t);
   if (mode !== "edit" && rider.flight > 0.12) {
     const streak = Math.min(1, (rider.flight - 0.12) * 2);
     for (let i = 0; i < 55; i++) {
@@ -882,6 +991,9 @@ function draw(t) {
   c.translate(ox, oy);
   c.scale(z, z);
   for (let l of lines) {
+    const bounds = lineBounds.get(l);
+    if (bounds && (bounds[1] * z + ox < -24 || bounds[0] * z + ox > W + 24))
+      continue;
     if (l[0][2]) continue;
     c.save();
     c.translate(0, 5);
@@ -920,6 +1032,7 @@ function draw(t) {
       if (p.got || p[0] * z + ox > W + 20 || p[0] * z + ox < -20) continue;
       let x = p[0],
         y = p[1] + 3 * Math.sin(t * 3 + i);
+      if (p[2]) wreath(x, y, t);
       glow(x, y, 32, "#ffcf4855");
       star(x, y, 15);
       dot(x - 3, y - 4, 2, "#fff8bf");
@@ -1047,6 +1160,11 @@ function frame(now) {
     !historyBack.length &&
     cam[0] === 0
   );
+  if (mode !== "edit" && finish)
+    $("progress").value = Math.max(
+      0,
+      Math.min(1, (rider.x - start[0]) / (finish[0] - start[0] || 1)),
+    );
   $("stats").hidden = mode === "edit";
   if (mode !== "edit")
     $("stats").textContent =

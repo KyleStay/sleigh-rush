@@ -58,14 +58,14 @@ const { pathToFileURL } = require("node:url");
       [false, "run", false],
       [true, "pause", true],
     ]);
-    for (let i = 0; i < 4; i++) {
+    for (let i of [0, 1, 2, 3, 6, 7, 8]) {
       const result = await page.evaluate((i) => {
         load(i);
         const predicted = ghost.at(-1);
         if (!ghost.some((q) => q[3] && q[5] > 0.6) || !ghost.some((q) => q[7]))
           throw Error("Missing loaded or landing ghost");
         ride();
-        for (let j = 0; j < 10800 && mode === "run"; j++) tick(1 / 120);
+        for (let j = 0; j < 54000 && mode === "run"; j++) tick(1 / 120);
         if (Math.abs(predicted[4] - rider.time) > 0.001)
           throw Error("Ghost timing drift");
         const result = [
@@ -76,6 +76,7 @@ const { pathToFileURL } = require("node:url");
           rider.loops,
           rider.peak,
           rider.air,
+          rider.time,
         ];
         dialog.close();
         return result;
@@ -83,8 +84,33 @@ const { pathToFileURL } = require("node:url");
       console.log(result);
       assert.equal(result[1], "Finish!");
       assert.equal(result[2], result[3]);
-      assert.equal(result[4], [6, 7, 8, 11][i]);
+      assert.equal(result[4], [6, 7, 8, 11, 0, 0, 24, 29, 37][i]);
     }
+    await page.evaluate(() => {
+      load(8);
+      remember();
+      lines = lines.slice(1);
+      rebuild();
+      save();
+      load(8);
+    });
+    assert.ok(
+      await page.evaluate(
+        () => !pristine() && localStorage.getItem("rush8").length < 5000,
+      ),
+    );
+    await page.tap("#restoreLevel");
+    await page
+      .getByRole("button", { name: "Reset level", exact: true })
+      .last()
+      .tap();
+    assert.ok(
+      await page.evaluate(() => pristine() && !localStorage.getItem("rush8")),
+    );
+    await page.tap("#undo");
+    assert.ok(await page.evaluate(() => !pristine()));
+    await page.tap("#redo");
+    assert.ok(await page.evaluate(() => pristine()));
     await page.tap("#next");
     const drag = async (x, y, a, b) => {
       await page.mouse.move(x, y);

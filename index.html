@@ -48,7 +48,17 @@
         hidden
       /><button id="here" hidden>Edit here</button>
     </aside>
-    <button id="sandbox" hidden>Jump Lab</button>
+    <div id="courseActions">
+      <button id="sandbox" hidden>Jump Lab</button
+      ><button id="restoreLevel" hidden>Reset level</button>
+    </div>
+    <progress
+      id="progress"
+      aria-label="Course progress"
+      max="1"
+      value="0"
+      hidden
+    ></progress>
     <footer>
       <button id="ride"></button>
       <div class="panel" id="tools"></div>

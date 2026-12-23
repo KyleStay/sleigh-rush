@@ -6,7 +6,7 @@ function loopPoints(x, y, r) {
     return [x + r * (Math.sin(a) + 0.14 * a), y - r * (1 - Math.cos(a))];
   });
 }
-function generate(i) {
+function generate(i, rings = []) {
   if (i === 4) return [];
   if (i === 5) {
     // An unfinished ski jump. The player draws whatever comes next.
@@ -18,6 +18,119 @@ function generate(i) {
     points.push([228, 106 - (18 * 108) / 210]);
     return [points];
   }
+  // Each act is a continuous run. No resets or scripted velocity changes.
+  const marathons = [
+    [
+      480,
+      0.96,
+      "braid",
+      "domino",
+      "vault",
+      "wave",
+      "skip",
+      "ball",
+      "crown",
+      "bell",
+      "big",
+      "drop",
+      "braid",
+      "ball",
+      "vault",
+      "domino",
+      "wave",
+      "crown",
+      "double",
+      "bell",
+      "skip",
+      "vault",
+      "ball",
+      "triple",
+      "braid",
+      "wave",
+      "domino",
+      "crown",
+      "big",
+    ],
+    [
+      580,
+      1.14,
+      "skip",
+      "triple",
+      "ball",
+      "crown",
+      "vault",
+      "domino",
+      "wave",
+      "braid",
+      "deep",
+      "bell",
+      "skip",
+      "crown",
+      "domino",
+      "vault",
+      "triple",
+      "wave",
+      "ball",
+      "braid",
+      "double",
+      "bell",
+      "crown",
+      "vault",
+      "skip",
+      "wave",
+      "domino",
+      "triple",
+      "braid",
+      "ball",
+      "vault",
+      "crown",
+      "big",
+    ],
+    [
+      680,
+      1.23,
+      "vault",
+      "braid",
+      "ball",
+      "skip",
+      "wave",
+      "domino",
+      "crown",
+      "triple",
+      "drop",
+      "bell",
+      "vault",
+      "braid",
+      "skip",
+      "ball",
+      "crown",
+      "wave",
+      "double",
+      "domino",
+      "triple",
+      "vault",
+      "bell",
+      "deep",
+      "crown",
+      "skip",
+      "ball",
+      "braid",
+      "wave",
+      "vault",
+      "domino",
+      "triple",
+      "crown",
+      "bell",
+      "double",
+      "braid",
+      "skip",
+      "ball",
+      "vault",
+      "wave",
+      "triple",
+      "crown",
+    ],
+  ];
   const courses = [
     [
       355,
@@ -105,7 +218,7 @@ function generate(i) {
       0.31,
     ],
   ];
-  const [depth, slope, ...features] = courses[i];
+  const [depth, slope, ...features] = courses[i] || marathons[i - 6];
   const out = [[]];
   let x = 0,
     y = 0;
@@ -121,10 +234,25 @@ function generate(i) {
     for (let j = 1; j <= n; j++)
       point(X + ((u - X) * j) / n, Y + ((v - Y) * j) / n);
   }
+  // Use the same angular sampling to design the landing and draw the launch.
+  function arcSteps(radius, angle) {
+    const spacing =
+      i < 6 ? 3 : Math.min(9, Math.max(3, Math.abs(radius) * 0.012));
+    return Math.ceil(Math.abs(radius * angle) / spacing);
+  }
+  function ringFlight(dx, vy, duration) {
+    if (i < 6) return;
+    const count = Math.max(1, Math.floor(duration / 0.7));
+    for (let j = 1; j <= count; j++) {
+      const f = j / (count + 1),
+        t = f * duration;
+      rings.push([x + dx * f, y + vy * t + (G * t * t) / 2 - 30]);
+    }
+  }
   function arc(radius, from, to) {
     const X = x,
       Y = y,
-      n = Math.ceil((Math.abs(radius) * Math.abs(to - from)) / 3);
+      n = arcSteps(radius, to - from);
     for (let j = 1; j <= n; j++) {
       const a = from + ((to - from) * j) / n;
       point(
@@ -153,6 +281,77 @@ function generate(i) {
       ).slice(1))
         point(...p);
       line(x + 185, y);
+    } else if (feature === "braid" || feature === "crown") {
+      // Nested lobes cross one another without welding at the crossings.
+      const radii =
+        feature === "braid"
+          ? [0.34, 0.22, 0.3]
+          : [0.205, 0.285, 0.36, 0.285, 0.205];
+      for (const ratio of radii) {
+        const radius = head * ratio,
+          origin = x,
+          base = y;
+        const n = Math.ceil(
+          (2 * Math.PI * radius) / Math.min(9, Math.max(4, radius * 0.02)),
+        );
+        for (let j = 1; j <= n; j++) {
+          const a = (j * 2 * Math.PI) / n;
+          point(
+            origin +
+              radius * (Math.sin(a) + a * (feature === "braid" ? 0.065 : 0.11)),
+            base - radius * (1 - Math.cos(a)),
+          );
+        }
+      }
+      line(x + head * 0.4, y);
+    } else if (feature === "vault") {
+      // Launch left from inside an unfinished loop. The ballistic arc
+      // must meet the underside of the far lip after a complete flip.
+      const theta = 0.48;
+      const radius =
+        (4 * head * Math.sin(theta)) /
+        (2 * Math.PI + 2 * theta + 4 * (1 + Math.cos(theta)) * Math.sin(theta));
+      line(x + head * 1.7, y);
+      const sweep = Math.PI - theta;
+      arc(radius, 0, -sweep);
+      const actual = theta + sweep / (2 * arcSteps(radius, sweep));
+      const v = Math.sqrt(2 * G * (y - loss)),
+        vx = v * Math.cos(actual);
+      const length = 2 * (y - loss) * Math.sin(2 * actual);
+      const landing = actual + 0.032;
+      const X = x - length,
+        Y = y,
+        offset = 0.45;
+      ringFlight(-length, -v * Math.sin(actual), length / vx);
+      out.push([]);
+      point(X + offset, Y - offset * Math.tan(landing));
+      line(X - offset, Y + offset * Math.tan(landing));
+      loss += (Y - loss) * Math.sin(0.032) ** 2;
+      arc(radius, -Math.PI - landing, -2 * Math.PI);
+      line(x + length + head * 0.6, y);
+    } else if (feature === "skip") {
+      // Three short catches. Each landing curves straight into the next jump.
+      for (const angle of [0.38, 0.69, 0.46]) {
+        const from = 0;
+        const radius =
+          (4 * (y - loss) * Math.sin(angle)) /
+          (2 * Math.PI -
+            2 * angle +
+            4 * (1 - Math.cos(angle)) * Math.sin(angle));
+        arc(radius, from, -angle);
+        const launch = angle - angle / (2 * arcSteps(radius, angle));
+        const X = x + 2 * (y - loss) * Math.sin(2 * launch),
+          Y = y,
+          tilt = launch - 0.032;
+        const d = Math.min(6, 0.012 * (y - loss));
+        const upward = Math.sqrt(2 * G * (y - loss)) * Math.sin(launch);
+        ringFlight(X - x, -upward, (2 * upward) / G);
+        out.push([]);
+        point(X - d, Y - d * Math.tan(tilt));
+        line(X + d, Y + d * Math.tan(tilt));
+        loss += (Y - loss) * Math.sin(0.032) ** 2;
+        arc(radius, tilt, 0);
+      }
     } else if (["ball", "domino", "bell"].includes(feature)) {
       // A pressure plate releases a chain that closes the gap ahead.
       const gate = {
@@ -175,8 +374,14 @@ function generate(i) {
       arc(head * 0.49, a, 0);
     } else {
       const plunge = feature === "deep" || feature === "drop";
-      const angle = plunge ? 0 : feature === "big" ? 0.86 : 0.54;
-      const turns = feature === "double" ? 2 : 1;
+      const angle = plunge
+        ? 0
+        : feature === "big"
+          ? 0.86
+          : feature === "triple"
+            ? 0.96
+            : 0.54;
+      const turns = feature === "double" ? 2 : feature === "triple" ? 3 : 1;
       let takeoff = 0;
       if (angle) {
         const radius =
@@ -185,7 +390,7 @@ function generate(i) {
             2 * angle +
             4 * (1 - Math.cos(angle)) * Math.sin(angle));
         arc(radius, 0, -angle);
-        takeoff = angle - angle / (2 * Math.ceil((radius * angle) / 3));
+        takeoff = angle - angle / (2 * arcSteps(radius, angle));
       }
       const v = Math.sqrt(2 * G * (y - loss)),
         vx = v * Math.cos(takeoff),
@@ -198,6 +403,7 @@ function generate(i) {
       const X = x + range,
         Y = y + drop;
       const offset = Math.min(8, (0.02 * vx * vx) / G);
+      ringFlight(range, -up, range / vx);
       out.push([]);
       point(X - offset, Y - offset * Math.tan(catchAngle));
       line(X + offset, Y + offset * Math.tan(catchAngle));
