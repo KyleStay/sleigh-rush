@@ -18,7 +18,7 @@ In the sample courses, ride over pressure plates to start the toy machinery. Dom
 
 Untracked falls continue for 16,000 world units below the lowest rail. Pause and choose Edit here to draw a catch ramp.
 
-Begin on a downhill slope. Drag to draw. Use the loop tool at the end of a flat runout and drag upward to set its height. Aim for an initial drop of at least three loop radii. For a curve, drag between endpoints and then drag again to shape the bend. Hold near an edge to keep drawing beyond the screen. Pinch to zoom and pan, or use the hand tool. The flag tool sets Santa’s start. Track edits save in your browser. After editing a premade course or Jump Lab, tap **Reset level** to restore its track and start position. Undo is available until you leave the level. My Snowpark stays separate.
+Begin on a downhill slope. Drag to draw. Use the loop tool at the end of a flat runout and drag upward to set its height. Aim for an initial drop of at least three loop radii. Trace a curve with one drag. Lifting your finger commits the stroke, and the next drag adds a separate stroke. Hold near an edge to keep drawing beyond the screen. Pinch to zoom and pan, or use the hand tool. The flag tool sets Santa’s start. Track edits save in your browser. After editing a premade course or Jump Lab, tap **Reset level** to restore its track and start position. Undo is available until you leave the level. My Snowpark stays separate.
 
 ## Marathon courses
 

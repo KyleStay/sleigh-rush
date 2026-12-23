@@ -267,7 +267,6 @@ let level = 0,
   draft = [],
   pointers = new Map(),
   gesture,
-  curve,
   dirty = false;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 function pristine() {
@@ -286,7 +285,6 @@ function resetLevel() {
   cam = [0, 0];
   zoom = 1;
   draft = [];
-  curve = null;
   gesture = null;
   select("pencil");
   rebuild();
@@ -418,7 +416,6 @@ function restore(state) {
 function undo(a, b) {
   if (mode !== "edit" || !a.length) return;
   b.push(snapshot());
-  curve = null;
   restore(a.pop());
 }
 function load(i, fresh = false) {
@@ -430,7 +427,6 @@ function load(i, fresh = false) {
   zoom = 1;
   historyBack = [];
   future = [];
-  curve = null;
   draft = [];
   gesture = null;
   rings = [];
@@ -535,7 +531,6 @@ function ride() {
     acc = 0;
     rider = release(rails, start);
     cam = start.slice();
-    curve = null;
     draft = [];
     gesture = null;
     mode = "run";
@@ -733,13 +728,12 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. Trace a curve in one drag. Lift your finger to place it. Each new drag adds another stroke.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
 function select(t) {
   tool = t;
-  curve = null;
   for (let b of $("tools").children) b.classList.toggle("selected", b.id === t);
   canvas.style.cursor = t === "hand" ? "grab" : "crosshair";
 }
@@ -764,7 +758,6 @@ for (let [id, img, title, fn] of [
           () => {
             remember();
             lines = [];
-            curve = null;
             start = [0, 0];
             rebuild();
             save();
@@ -864,6 +857,33 @@ function sample(a, b, m) {
     );
   });
 }
+// Fit a single quadratic to the drag, weighted by distance along the path.
+function fitArc(points, end) {
+  const start = points[0],
+    lengths = [0];
+  for (let i = 1; i < points.length; i++)
+    lengths.push(lengths.at(-1) + dist(points[i - 1], points[i]));
+  const length = lengths.at(-1);
+  if (!length || points.length < 3) return sample(start, end);
+  let weight = 0;
+  const control = [0, 0];
+  for (let i = 1; i < points.length - 1; i++) {
+    const t = lengths[i] / length,
+      s = 1 - t,
+      basis = 2 * t * s;
+    const w = basis * (lengths[i + 1] - lengths[i - 1]);
+    weight += w * basis;
+    for (let j = 0; j < 2; j++)
+      control[j] += w * (points[i][j] - s * s * start[j] - t * t * end[j]);
+  }
+  return weight
+    ? sample(
+        start,
+        end,
+        control.map((v) => v / weight),
+      )
+    : sample(start, end);
+}
 function pinch() {
   let [a, b] = pointers.values();
   return [dist(a, b), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]];
@@ -878,7 +898,6 @@ canvas.onpointerdown = (e) => {
     previewPending = true;
     gesture = { pinch: pinch() };
     draft = [];
-    curve = null;
     return;
   }
   let p = world(s);
@@ -899,12 +918,12 @@ canvas.onpointerdown = (e) => {
     start = nearest(p, Infinity);
     rebuild();
     save();
-  } else if (tool === "curve" && curve) draft = sample(...curve, p);
-  else {
+  } else {
     let snap = nearest(p);
     for (const l of lines)
       for (const end of [l[0], l.at(-1)]) if (dist(p, end) < 14 / z) snap = end;
     draft = [snap.slice(0, 2)];
+    if (gesture.tool === "curve") gesture.arc = [draft[0]];
   }
 };
 canvas.onpointermove = (e) => {
@@ -942,13 +961,21 @@ canvas.onpointermove = (e) => {
     draft.push(p);
   if (g.tool === "loop")
     draft = loopPoints(...draft[0], Math.max(30, dist(draft[0], p) / 2));
-  if (g.tool === "curve" || g.tool === "line")
-    draft = curve ? sample(...curve, p) : sample(draft[0], nearest(p));
+  if (g.arc) {
+    if (dist(g.arc.at(-1), p) * z > 2) g.arc.push(p);
+    draft = fitArc(g.arc, nearest(p));
+  }
+  if (g.tool === "line") draft = sample(draft[0], nearest(p));
   if (g.tool === "erase" || draft.length > 1) previewPending = true;
   g.s = s;
   g.p = p;
 };
 canvas.onpointerup = (e) => {
+  // A fast flick can end beyond the last pointermove. Include the release
+  // position before committing this stroke and starting a fresh gesture.
+  if (!pointers.has(e.pointerId)) return;
+  if (gesture && !gesture.pinch && dist(gesture.s, [e.clientX, e.clientY]) > 1)
+    canvas.onpointermove(e);
   pointers.delete(e.pointerId);
   let g = gesture;
   if (!g) return;
@@ -959,11 +986,6 @@ canvas.onpointerup = (e) => {
     save();
   }
   if (draft.length > 1 && dist(draft[0], draft.at(-1)) > 4) {
-    if (g.tool === "curve" && !curve) {
-      curve = [draft[0], draft.at(-1)];
-      say("Drag to bend the curve");
-      return;
-    }
     if (g.tool === "pencil" && !g.raw) {
       draft[draft.length - 1] = nearest(draft.at(-1));
       for (let k = 0; k < 2; k++)
@@ -990,7 +1012,6 @@ canvas.onpointerup = (e) => {
       view();
     }
     lines.push(draft);
-    curve = null;
     rebuild();
     save();
     if (check?.crash) say("Try a longer landing");

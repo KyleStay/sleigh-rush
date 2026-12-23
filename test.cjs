@@ -70,6 +70,29 @@ const { pathToFileURL } = require("node:url");
         () => lines.length === 2 && ghost.some((q) => q[7]) && !ghost.at(-1)[6],
       ),
     );
+    const placed = await page.evaluate(() => JSON.stringify(lines.at(-1)));
+    await gesture("touchStart", 145, 540);
+    for (let i = 1; i <= 10; i++)
+      await gesture("touchMove", 145 + 12 * i, 540 + 3 * i);
+    await gesture("touchEnd");
+    assert.ok(
+      await page.evaluate(
+        (previous) =>
+          lines.length === 3 &&
+          JSON.stringify(lines[1]) === previous &&
+          draft.length === 0 &&
+          gesture === null,
+        placed,
+      ),
+    );
+    await page.tap("#undo");
+    assert.ok(
+      await page.evaluate(
+        (previous) =>
+          lines.length === 2 && JSON.stringify(lines.at(-1)) === previous,
+        placed,
+      ),
+    );
     await page.tap("#undo");
     assert.ok(await page.evaluate(() => lines.length === 1));
     const candidates = await page.evaluate(() => {
@@ -238,8 +261,11 @@ const { pathToFileURL } = require("node:url");
     await page.tap("#line");
     await drag(160, 400, 240, 400);
     await page.tap("#curve");
-    await drag(240, 400, 330, 300);
-    await drag(260, 370, 300, 420);
+    await page.mouse.move(240, 400);
+    await page.mouse.down();
+    await page.mouse.move(295, 390, { steps: 6 });
+    await page.mouse.move(330, 300, { steps: 6 });
+    await page.mouse.up();
     assert.equal(await count(), 3);
     await page.tap("#loop");
     await drag(330, 300, 330, 200);
