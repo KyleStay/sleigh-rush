@@ -16,7 +16,8 @@ function dot(x, y, r, col) {
 function box(x, y, w, h, col, r = 0) {
   c.fillStyle = col;
   c.beginPath();
-  c.roundRect(x, y, w, h, r);
+  if (c.roundRect) c.roundRect(x, y, w, h, r);
+  else c.rect(x, y, w, h);
   c.fill();
 }
 function path(points, col, width = 0) {

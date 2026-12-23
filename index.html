@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#17204e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Sleigh Rush</title>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=47e70aad5c81" />
   </head>
   <body>
     <canvas id="scene" aria-label="Sleigh track drawing area"></canvas>
@@ -71,10 +71,48 @@
       <button id="close" title="Close"></button>
       <section></section>
     </dialog>
-    <script src="art.js"></script>
-    <script src="physics.js"></script>
-    <script src="courses.js"></script>
-    <script src="assist.js"></script>
-    <script src="game.js"></script>
+    <div
+      id="startup"
+      role="status"
+      style="
+        position: fixed;
+        inset: 0;
+        background: #192457;
+        color: white;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font: 18px system-ui;
+      "
+    >
+      <span>Loading Sleigh Rush…</span>
+      <a hidden style="color: #ffdf80; padding: 16px" href="">Reload game</a>
+    </div>
+    <script>
+      (() => {
+        const panel = document.getElementById("startup");
+        const link = panel.querySelector("a");
+        function retry() {
+          if (!panel.isConnected) return;
+          panel.querySelector("span").textContent =
+            "Sleigh Rush couldn’t start.";
+          link.href = "?retry=" + Date.now();
+          link.hidden = false;
+        }
+        window.addEventListener(
+          "error",
+          (e) => {
+            if (e.target === window || e.target.tagName === "SCRIPT") retry();
+          },
+          true,
+        );
+        setTimeout(retry, 12000);
+      })();
+    </script>
+    <script src="art.js?v=47e70aad5c81"></script>
+    <script src="physics.js?v=47e70aad5c81"></script>
+    <script src="courses.js?v=47e70aad5c81"></script>
+    <script src="assist.js?v=47e70aad5c81"></script>
+    <script src="game.js?v=47e70aad5c81"></script>
   </body>
 </html>

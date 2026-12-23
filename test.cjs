@@ -310,6 +310,25 @@ const { pathToFileURL } = require("node:url");
         ),
       );
     }
+    const recovery = await browser.newPage();
+    recovery.on("pageerror", (e) => errors.push(e));
+    const damaged = JSON.stringify({ lines: [3], start: [0, 0] });
+    await recovery.addInitScript(
+      (data) => localStorage.setItem("rush5", data),
+      damaged,
+    );
+    await recovery.route("**/game.js", (route) => route.abort());
+    await recovery.goto(page.url());
+    assert.equal(await recovery.locator("#startup").count(), 0);
+    assert.match(await recovery.locator("#course").innerText(), /Jump Lab/i);
+    assert.equal(
+      await recovery.evaluate(() => localStorage.getItem("rush5")),
+      damaged,
+    );
+    await recovery.route("**/game.js?*", (route) => route.abort());
+    await recovery.reload();
+    assert.ok(await recovery.locator("#startup a").isVisible());
+    await recovery.close();
     assert.deepEqual(errors, []);
     console.log("Editor, storage, ride controls and layouts passed");
   } finally {

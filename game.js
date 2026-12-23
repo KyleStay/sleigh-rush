@@ -407,9 +407,24 @@ function remember() {
   if (historyBack.length > 50) historyBack.shift();
   future = [];
 }
+function readTrack(state) {
+  const saved = JSON.parse(state);
+  const point = (p) =>
+    Array.isArray(p) &&
+    Number.isFinite(p[0]) &&
+    Number.isFinite(p[1]) &&
+    Math.abs(p[0]) < 1e7 &&
+    Math.abs(p[1]) < 1e7;
+  if (!point(saved?.start) || !Array.isArray(saved.lines))
+    throw Error("Invalid saved start");
+  const paths = saved.lines.map((l) => (Number.isInteger(l) ? original[l] : l));
+  if (!paths.every((l) => Array.isArray(l) && l.length >= 2 && l.every(point)))
+    throw Error("Invalid saved stroke");
+  lines = paths;
+  start = saved.start;
+}
 function restore(state) {
-  ({ lines, start } = JSON.parse(state));
-  lines = lines.map((l) => (typeof l === "number" ? original[l] : l));
+  readTrack(state);
   rebuild();
   save();
 }
@@ -437,13 +452,25 @@ function load(i, fresh = false) {
   try {
     data = localStorage.getItem("rush" + level);
   } catch {}
-  if (data && !fresh) restore(data);
-  else rebuild();
+  let warning = "";
+  if (data && !fresh) {
+    try {
+      readTrack(data);
+    } catch {
+      // Never replace an unreadable track just because the page opened.
+      // Keep a recovery copy if the user later edits the default course.
+      try {
+        localStorage.setItem("rush-recovery-" + level, data);
+      } catch {}
+      warning = "Saved track unavailable. Opened the original.";
+    }
+  }
+  rebuild();
   if (fresh) save();
   $("course").innerHTML = names[level] + icon("chevron-down");
   background(level);
   view();
-  say("");
+  say(warning);
 }
 function view() {
   z = Math.min(W / 1080, H / 650);
@@ -1289,4 +1316,6 @@ function frame(now) {
 }
 resize();
 load(5);
+draw(0);
+$("startup")?.remove();
 requestAnimationFrame(frame);
