@@ -68,75 +68,7 @@ const names = [
   "Midnight Flight",
   "My Snowpark",
 ];
-const profiles = [
-  [
-    [-160, 6],
-    [0, 0],
-    [105, 18],
-    [360, 206],
-    [490, 226],
-    [760, 65],
-    [940, 153],
-    [1120, 249],
-    [1350, 90],
-    [1550, 260],
-    [1800, 105],
-    [1990, 176],
-    [2290, 330],
-    [2550, 210],
-    [2770, 255],
-  ],
-  [
-    [-180, -15],
-    [0, 0],
-    [290, 255],
-    [510, 160],
-    [720, 300],
-    [1010, 65],
-    [1280, 304],
-    [1470, 270],
-    [1720, 118],
-    [1910, 365],
-    [2060, 292],
-    [2310, 381],
-    [2540, 195],
-    [2940, 360],
-  ],
-  [
-    [-140, 5],
-    [0, 0],
-    [135, 54],
-    [320, 305],
-    [520, 172],
-    [655, 234],
-    [865, 62],
-    [1090, 336],
-    [1410, 135],
-    [1590, 279],
-    [1810, 165],
-    [2140, 400],
-    [2320, 250],
-    [2600, 380],
-    [2910, 145],
-    [3200, 360],
-  ],
-  [
-    [-120, 0],
-    [0, 0],
-    [240, 260],
-    [455, 166],
-    [740, 310],
-    [910, 445],
-    [1180, 205],
-    [1440, 383],
-    [1710, 322],
-    [2060, 546],
-    [2410, 303],
-    [2580, 479],
-    [2930, 392],
-    [3300, 510],
-  ],
-];
+let rails = [];
 let level = 0,
   lines = [],
   start = [0, 0],
@@ -161,29 +93,6 @@ let level = 0,
   curve,
   dirty = false;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-function generate(i) {
-  if (i === 4) return [];
-  let a = profiles[i],
-    out = [[]];
-  for (let j = 1; j < a.length; j++) {
-    let [x, y] = a[j - 1],
-      [u, v] = a[j],
-      n = Math.ceil((u - x) / 6);
-    for (let k = 0; k < n; k++) {
-      let t = k / n,
-        X = x + (u - x) * t;
-      if (
-        (i === 3 && ((X > 455 && X < 620) || (X > 1180 && X < 1320))) ||
-        (i === 2 && X > 865 && X < 980)
-      ) {
-        if (out.at(-1).length) out.push([]);
-        continue;
-      }
-      out.at(-1).push([X, y + (v - y) * (0.5 - 0.5 * Math.cos(Math.PI * t))]);
-    }
-  }
-  return out;
-}
 function save() {
   try {
     localStorage.setItem("rush" + level, JSON.stringify({ lines, start }));
@@ -193,17 +102,46 @@ function save() {
 }
 function rebuild() {
   stars = [];
+  rails = railsFor(lines);
   finish = null;
   for (let line of lines) {
     let d = 0;
     for (let j = 1; j < line.length; j++) {
       let p = line[j];
       d += dist(p, line[j - 1]);
-      if (d > 123 && dist(p, start) > 85) {
-        stars.push([p[0], p[1] - 46]);
+      if (d > 123 && p[0] > start[0] && dist(p, start) > 85) {
+        let a = Math.atan2(p[1] - line[j - 1][1], p[0] - line[j - 1][0]);
+        if (line.at(-1)[0] < line[0][0]) a += Math.PI;
+        stars.push([p[0] + 42 * Math.sin(a), p[1] - 42 * Math.cos(a)]);
         d = 0;
       }
-      if (!finish || p[0] > finish[0]) finish = p;
+      if (j === line.length - 1) {
+        const end = line[0][0] > p[0] ? line[0] : p;
+        if (!finish || end[0] > finish[0]) finish = end;
+      }
+    }
+  }
+  // Place stars along the ballistic arc over gaps between ramps.
+  for (let e of rails) {
+    if (e.next || e.ty >= 0 || e.tx <= 0 || e.v <= start[1]) continue;
+    const speed = Math.sqrt(2 * G * (e.v - start[1]));
+    const span = (-2 * speed * e.ty) / G;
+    const range = span * speed * e.tx;
+    if (
+      !rails.some(
+        (n) =>
+          !n.prev &&
+          Math.abs(n.x - e.u - range) < 35 &&
+          Math.abs(n.y - e.v) < 40,
+      )
+    )
+      continue;
+    for (let j = 1; j < range / 135; j++) {
+      const t = (span * j) / Math.ceil(range / 135);
+      stars.push([
+        e.u + speed * e.tx * t,
+        e.v + speed * e.ty * t + (G * t * t) / 2 - 32,
+      ]);
     }
   }
   total = stars.length;
@@ -259,9 +197,12 @@ function load(i, fresh = false) {
 function view() {
   z = Math.min(W / 1080, H / 650);
   if (W < H) z = Math.min(W / 545, H / 760);
-  z *= zoom;
-  ox = W * 0.18 - cam[0] * z;
-  oy = H * (W < H ? 0.405 : 0.39) - cam[1] * z;
+  const editing = mode === "edit";
+  if (!editing) z = Math.min(W / (W < H ? 640 : 900), H / 790);
+  else z *= zoom;
+
+  ox = W * (editing ? 0.18 : 0.43) - cam[0] * z;
+  oy = H * (editing ? (W < H ? 0.405 : 0.31) : 0.52) - cam[1] * z;
   $("home").textContent = Math.round(zoom * 100) + "%";
 }
 function resize() {
@@ -317,7 +258,7 @@ function ride() {
       return;
     }
     pointers.clear();
-    rider = { x: start[0], y: start[1] - 1, vx: 205, vy: 0, a: 0, time: 0 };
+    rider = release(rails, start);
     cam = start.slice();
     curve = null;
     draft = [];
@@ -342,7 +283,12 @@ function end(win) {
   if (win) [0, 4, 7, 12].forEach((n, i) => setTimeout(() => chime(n), i * 115));
   modal(
     win ? "Finish!" : "Off the track",
-    "★ " +
+    rider.loops +
+      " loops · " +
+      rider.peak.toFixed(1) +
+      " g peak · " +
+      rider.air.toFixed(1) +
+      " s airborne<br>★ " +
       score +
       " / " +
       total +
@@ -365,53 +311,14 @@ function end(win) {
 }
 function tick(dt) {
   let r = rider;
-  r.time += dt;
-  let x = r.x,
-    y = r.y;
-  r.vy += 760 * dt;
-  r.x += r.vx * dt;
-  r.y += r.vy * dt;
-  let hit = false;
-  for (let line of lines)
-    for (let j = 1; j < line.length; j++) {
-      let [a, b] = line[j - 1],
-        [u, v] = line[j];
-      if (a > u) {
-        [a, u] = [u, a];
-        [b, v] = [v, b];
-      }
-      if (u - a < 0.01 || r.x < a || r.x > u) continue;
-      let m = (v - b) / (u - a),
-        h = b + (r.x - a) * m;
-      if (y > b + (x - a) * m + 3 || r.y < h - 0.5 || r.vy < m * r.vx - 40)
-        continue;
-      let angle = Math.atan(m),
-        speed = Math.max(
-          105,
-          Math.min(685, (r.vx + r.vy * m) / Math.hypot(1, m) + dt * 20),
-        );
-      r.y = h;
-      r.vx = speed * Math.cos(angle);
-      r.vy = speed * Math.sin(angle);
-      hit = true;
-      break;
-    }
-  r.grounded = hit;
-  if (hit && level >= 2 && level <= 3) {
-    for (let lip of level === 2 ? [865] : [455, 1180]) {
-      if (
-        x < lip - 12 &&
-        r.x >= lip - 12 &&
-        Math.abs(r.y - profiles[level].find((q) => q[0] === lip)[1]) < 24
-      ) {
-        r.vx = 400;
-        r.vy = -90;
-        chime(12);
-      }
-    }
+  advance(r, rails, dt);
+  r.idle = Math.hypot(r.vx, r.vy) < 0.01 ? r.idle + dt : 0;
+  if (r.idle > 1) {
+    stop();
+    say("Start on a downhill slope");
+    return;
   }
-  r.a += (Math.atan2(r.vy, r.vx) - r.a) * dt * (hit ? 22 : 5);
-  if (hit && Math.random() < 0.45)
+  if (r.edge && Math.random() < 0.45)
     particles.push([
       r.x - 18,
       r.y - 3,
@@ -421,7 +328,13 @@ function tick(dt) {
       "#fff",
     ]);
   for (let p of stars)
-    if (!p.got && Math.hypot(r.x - p[0], r.y - 30 - p[1]) < 52) {
+    if (
+      !p.got &&
+      Math.hypot(
+        r.x + 30 * Math.sin(r.a) - p[0],
+        r.y - 30 * Math.cos(r.a) - p[1],
+      ) < 52
+    ) {
       p.got = true;
       score++;
       chime([0, 4, 7, 12, 7, 4][score % 6]);
@@ -436,9 +349,9 @@ function tick(dt) {
           "#ffdf68",
         ]);
     }
-  cam[0] += (r.x - cam[0]) * dt * 9;
-  cam[1] += (r.y - cam[1]) * dt * 4;
-  if (finish && r.x >= finish[0] - 5 && Math.abs(r.y - finish[1]) < 90)
+  cam[0] += (r.x - cam[0]) * dt * 7;
+  cam[1] += (r.y - cam[1]) * dt * 7;
+  if (finish && Math.hypot(r.x - finish[0], r.y - finish[1]) < 14)
     return end(true);
   if (
     r.y > Math.max(start[1], finish?.[1] || 0) + 1100 ||
@@ -459,7 +372,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>Tap the snow while riding to jump. Collect stars and reach the flag. Draw ramps across gaps or take off at speed.</p><p>Drag to sketch a trail or lay a straight line. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>Start on a downhill slope. Gravity powers the ride. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -473,6 +386,7 @@ for (let [id, img, title, fn] of [
   ["pencil", "pencil", "Freehand"],
   ["line", "slash", "Straight line"],
   ["curve", "spline", "Curve"],
+  ["loop", "loop", "Loop"],
   ["erase", "eraser", "Eraser"],
   ["hand", "hand", "Pan"],
   ["spawn", "flag", "Move start"],
@@ -588,12 +502,6 @@ function pinch() {
   return [dist(a, b), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]];
 }
 canvas.onpointerdown = (e) => {
-  if (mode === "run" && rider.grounded) {
-    rider.vy = Math.min(-260, rider.vy - 245);
-    rider.grounded = false;
-    chime(9);
-    return;
-  }
   if (mode !== "edit") return;
   canvas.setPointerCapture(e.pointerId);
   let s = [e.clientX, e.clientY];
@@ -616,7 +524,12 @@ canvas.onpointerdown = (e) => {
     rebuild();
     save();
   } else if (tool === "curve" && curve) draft = sample(...curve, p);
-  else draft = [nearest(p)];
+  else {
+    let snap = nearest(p);
+    for (const l of lines)
+      for (const end of [l[0], l.at(-1)]) if (dist(p, end) < 14 / z) snap = end;
+    draft = [snap];
+  }
 };
 canvas.onpointermove = (e) => {
   if (!gesture || !pointers.has(e.pointerId)) return;
@@ -642,6 +555,8 @@ canvas.onpointermove = (e) => {
   }
   if (g.tool === "erase") for (let q of sample(g.p, p)) erase(q);
   if (g.tool === "pencil" && dist(draft.at(-1), p) > 3 / z) draft.push(p);
+  if (g.tool === "loop")
+    draft = loopPoints(...draft[0], Math.max(30, dist(draft[0], p) / 2));
   if (g.tool === "curve" || g.tool === "line")
     draft = curve ? sample(...curve, p) : sample(draft[0], nearest(p));
   g.s = s;
@@ -720,29 +635,24 @@ function draw(t) {
   for (let l of lines) {
     c.save();
     c.translate(0, 5);
+    // Skip off-screen stretches on long courses.
+    if (l.length > 350) {
+      let left = (-ox - 20) / z,
+        right = (W - ox + 20) / z;
+      let a = l.findIndex((p) => p[0] >= left && p[0] <= right);
+      if (a < 0) {
+        c.restore();
+        continue;
+      }
+      let b = l.findLastIndex((p) => p[0] >= left && p[0] <= right);
+      l = l.slice(Math.max(0, a - 1), b + 2);
+    }
     path(l, "#24346899", 12);
     c.translate(0, -2);
     path(l, "#8fdcff", 10);
     c.restore();
     path(l, "#fff", 9);
   }
-  if (lines.length && (level === 2 || level === 3))
-    for (let lip of level === 2 ? [865] : [455, 1180]) {
-      let origin = [lip, profiles[level].find((q) => q[0] === lip)[1]],
-        point = nearest(origin, 24);
-      if (point === origin) continue;
-      let [x, y] = point;
-      for (let j = 0; j < 3; j++)
-        path(
-          [
-            [x - 45 + 12 * j, y - 12],
-            [x - 38 + 12 * j, y - 6],
-            [x - 45 + 12 * j, y],
-          ],
-          "#62ffe2",
-          4,
-        );
-    }
   if (draft.length > 1) {
     path(draft, "#ffda64", 7);
     for (let p of [draft[0], draft.at(-1)]) dot(...p, 7, "white");
@@ -785,7 +695,7 @@ function draw(t) {
     star(x + 15, y - 87, 7);
   }
   if (lines.length) {
-    if (mode === "edit") santa(...start, 0, t);
+    if (mode === "edit") santa(...start, release(rails, start).a, t);
     else santa(rider.x, rider.y, rider.a, t);
   } else {
     c.fillStyle = "white";
@@ -840,6 +750,14 @@ function frame(now) {
     view();
   }
   if (mode === "edit" && !dialog.open) edgeScroll(dt);
+  $("stats").hidden = mode === "edit";
+  if (mode !== "edit")
+    $("stats").textContent =
+      rider.load.toFixed(1) +
+      " g  ·  " +
+      rider.loops +
+      " " +
+      (rider.loops === 1 ? "loop" : "loops");
   draw(now / 1000);
   requestAnimationFrame(frame);
 }

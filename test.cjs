@@ -27,12 +27,17 @@ const { pathToFileURL } = require("node:url");
           section.querySelector("h2")?.textContent,
           score,
           total,
+          rider.loops,
+          rider.peak,
+          rider.air,
         ];
         dialog.close();
         return result;
       }, i);
       console.log(result);
       assert.equal(result[1], "Finish!");
+      assert.equal(result[2], result[3]);
+      assert.equal(result[4], [3, 4, 5, 7][i]);
     }
     await page.tap("#next");
     const drag = async (x, y, a, b) => {
@@ -50,6 +55,15 @@ const { pathToFileURL } = require("node:url");
     await drag(240, 400, 330, 300);
     await drag(260, 370, 300, 420);
     assert.equal(await count(), 3);
+    await page.tap("#loop");
+    await drag(330, 300, 330, 200);
+    assert.equal(await count(), 4);
+    assert.ok(
+      await page.evaluate(() =>
+        lines.at(-1).some((p, j, l) => j && p[0] < l[j - 1][0]),
+      ),
+    );
+    await page.tap("#undo");
     await page.tap("#undo");
     assert.equal(await count(), 2);
     await page.tap("#redo");
