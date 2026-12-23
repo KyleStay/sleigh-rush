@@ -64,6 +64,12 @@ function fittedStroke(raw, zoom, entry, exit) {
   );
   if (entry) angles[0] = entry.angle;
   if (exit) angles[n] = exit.angle + Math.PI;
+  else {
+    // Use the last deliberate motion, independent of touch event frequency.
+    index = 1;
+    const lip = at(Math.max(0, len - 24 / zoom));
+    if (dist(lip, b) * zoom > 6) angles[n] = direction(lip, b);
+  }
   const out = [a];
   for (let i = 0; i < n; i++) {
     const p = knots[i],
@@ -170,17 +176,58 @@ function findLanding(p, trail, radius) {
 }
 function landingStroke(guide, raw, zoom, exit) {
   const { point, angle, before } = guide;
-  const join = along(point, angle, before + 26 / zoom);
-  const first = sample(point, join);
-  let i = raw.findIndex((p) => dist(p, point) > 42 / zoom);
-  if (i < 0) return sample(point, along(join, angle, 90 / zoom));
-  const tail = fittedStroke(
-    [join, ...raw.slice(i)],
-    zoom,
-    { point: join, angle },
-    exit,
+  if (raw.every((p) => dist(p, raw[0]) * zoom < 12))
+    return sample(point, along(point, angle, before + 116 / zoom));
+  const path = fittedStroke(raw, zoom, null, exit);
+  // A drag away from the landing direction is a backwards drawing, not a
+  // request for a hairpin at the contact point.
+  if ((raw.at(-1)[0] - raw[0][0]) * Math.cos(angle) * zoom < -8) return path;
+  return easeCatch(guide, path, zoom);
+}
+
+// Blend by distance along the drawing. Keep a straight contact patch, then
+// fade the correction to zero with zero slope before the launch lip.
+function easeCatch(guide, path, zoom, shift = 0) {
+  const { point, angle, contact } = guide;
+  const lengths = [0];
+  for (let i = 1; i < path.length; i++)
+    lengths.push(lengths.at(-1) + dist(path[i - 1], path[i]));
+  const length = lengths.at(-1);
+  const run = Math.min(
+    length * 0.8,
+    Math.max(64 / zoom, dist(contact, path[0]) * 1.6),
   );
-  return first.concat(tail.slice(1));
+  const pad = Math.min(run * 0.26, 14 / zoom);
+  const out = sample(point, contact);
+  for (let i = 1; i < path.length; i++) {
+    const d = lengths[i];
+    const t = Math.max(0, Math.min(1, (d - pad) / (run - pad)));
+    const w = t * t * (3 - 2 * t);
+    const straight = along(contact, angle, d);
+    out.push(
+      path[i].map(
+        (v, k) =>
+          straight[k] * (1 - w) + w * (v + shift * (contact[k] - path[0][k])),
+      ),
+    );
+  }
+  return out;
+}
+
+// Compare ordered samples as well as the release tangent. A safe straight
+// replacement should lose to a safe curve that follows the player's hand.
+function editCost(path, target, zoom) {
+  const angle = (p) => direction(p.at(-2), p.at(-1));
+  let cost = 90 * (1 - Math.cos(angle(path) - angle(target)));
+  cost +=
+    30 *
+    (1 -
+      Math.cos(direction(path[0], path[1]) - direction(target[0], target[1])));
+  for (let i = 0; i <= 12; i++) {
+    const at = (p) => p[Math.round((i * (p.length - 1)) / 12)];
+    cost += (dist(at(path), at(target)) * zoom) / 13;
+  }
+  return cost + dist(path.at(-1), target.at(-1)) * zoom * 0.6;
 }
 
 // Evaluate a stroke with the same fixed timesteps, collisions, and switch
@@ -192,6 +239,8 @@ function testStroke(stroke, base, origin) {
     length = 0,
     idle = 0,
     onLine = 0,
+    lipDistance = Infinity,
+    lip,
     landings = [],
     last = null;
   for (const edge of track) {
@@ -207,6 +256,14 @@ function testStroke(stroke, base, origin) {
   }
   for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
     if (sim.edge?.stroke === stroke) {
+      if (!lip) {
+        const forward =
+          (sim.edge.tx * (stroke.at(-1)[0] - stroke[0][0]) +
+            sim.edge.ty * (stroke.at(-1)[1] - stroke[0][1])) *
+          sim.speed;
+        lip = forward >= 0 ? stroke.at(-1) : stroke[0];
+      }
+      lipDistance = Math.min(lipDistance, dist([sim.x, sim.y], lip));
       if (last) onLine += Math.hypot(sim.x - last[0], sim.y - last[1]);
       last = [sim.x, sim.y];
     } else last = null;
@@ -227,6 +284,7 @@ function testStroke(stroke, base, origin) {
   return {
     crash: !!sim.crash,
     stalled: idle > 120,
+    lipDistance,
     used: onLine >= need && need > 0,
     landings,
     loops: sim.loops,
@@ -292,7 +350,7 @@ function safeStroke(stroke, base, origin, zoom, kind) {
         }
       }
     }
-    if (!base.length) return;
+    if (!base.length || entry || exit) return;
     // Look for a catch near the entire drawn path, including when the player
     // drew backwards or began far away from the predicted flight.
     let guides = first.landings;
@@ -321,31 +379,73 @@ function safeStroke(stroke, base, origin, zoom, kind) {
       const forward = (q) =>
         (q[0] - p[0]) * Math.cos(guide.angle) +
         (q[1] - p[1]) * Math.sin(guide.angle);
-      const reverse = forward(a) > forward(b);
-      const end = reverse ? a : b,
-        anchor = reverse ? entry : exit;
+      const reverse = (a[0] - b[0]) * Math.cos(guide.angle) > 0;
+      const end = reverse ? a : b;
       const raw = reverse ? [...stroke].reverse() : stroke;
-      const tail = raw.filter((q) => forward(q) > 42 / zoom);
-      if (tail.length) yield landingStroke(guide, [p, ...tail], zoom, anchor);
+      // Preserve the entire outgoing curve, including bends back over itself.
+      const orient = (path) => (reverse ? path.reverse() : path);
+      yield orient(easeCatch(guide, raw, zoom));
+      yield orient(easeCatch(guide, raw, zoom, 1));
+      if ((end[0] - p[0]) * Math.cos(guide.angle) > 0) {
+        // A single long bend avoids the overshoot of a very late catch.
+        const launch = direction(raw.at(-2), end);
+        const handle = dist(p, end) * 0.35;
+        const u = along(p, guide.angle, handle),
+          v = along(end, launch, -handle);
+        const patch = sample(guide.point, p);
+        const n = Math.max(12, Math.ceil(dist(p, end) / 4));
+        for (let j = 1; j < n; j++) {
+          const t = j / n,
+            s = 1 - t;
+          patch.push(
+            p.map(
+              (x, k) =>
+                s ** 3 * x +
+                3 * s * s * t * u[k] +
+                3 * s * t * t * v[k] +
+                t ** 3 * end[k],
+            ),
+          );
+        }
+        for (let j = 1; j <= 2; j++)
+          patch[patch.length - j] = along(end, launch, (-3 * handle * j) / n);
+        patch.push(end);
+        yield orient(patch);
+      }
+      const index = raw.findIndex((q) => forward(q) > 42 / zoom);
+      const tail = index < 0 ? [] : raw.slice(index);
+      if (tail.length) yield orient(landingStroke(guide, [p, ...tail], zoom));
       if (forward(end) > 42 / zoom)
-        yield landingStroke(guide, [p, end], zoom, anchor);
+        yield orient(landingStroke(guide, [p, end], zoom));
       const length = Math.max(65 / zoom, forward(end));
-      yield sample(guide.point, along(p, guide.angle, length));
+      yield orient(sample(guide.point, along(p, guide.angle, length)));
     }
   }
+  let best,
+    cost = Infinity;
   for (const candidate of alternatives()) {
     if (candidate.length < 2) continue;
+    if (entry && dist(candidate[0], a) > 0.01) continue;
+    if (exit && dist(candidate.at(-1), b) > 0.01) continue;
+    let score = editCost(candidate, stroke, zoom);
+    if (score >= cost) continue;
     const result = assess(candidate);
+    // A near miss at the lip can turn an intended jump into a flat launch.
+    score += Math.min(100, Math.max(0, result.lipDistance * zoom - 6) * 2);
+    if (score >= cost) continue;
     if (
       !result.crash &&
       !result.stalled &&
       result.used &&
       (kind !== "loop" || result.loops > first.loops)
-    )
-      return { stroke: candidate, changed: true, crash: false };
+    ) {
+      best = { stroke: candidate, changed: true, crash: false };
+      cost = score;
+      if (kind === "loop" || score < 2) break;
+    }
     if (performance.now() > budget) break;
   }
-  return keep;
+  return best || keep;
 }
 function leftEnd(path) {
   return path[0][0] < path.at(-1)[0] ? path[0] : path.at(-1);

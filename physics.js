@@ -76,7 +76,7 @@ function railsFor(lines) {
       const n = other.back;
       if (Math.hypot(n.x - e.u, n.y - e.v) >= 0.01) continue;
       const dot = e.tx * n.tx + e.ty * n.ty;
-      if (dot > alignment) {
+      if (dot > -0.95 && dot > alignment) {
         next = n;
         alignment = dot;
       }
@@ -185,11 +185,12 @@ function fly(r, rails, dt) {
         // A simultaneous crossing is not two successive collisions. Favor
         // a runner-side landing and the smallest change of travel direction.
         const angle = r.a + r.spin * t;
+        // A brief hop across a returning strand must not snap the runners
+        // through 180 degrees. A genuinely inverted approach can still catch.
+        const facing = Math.cos(angle) * face.tx + Math.sin(angle) * face.ty;
+        if (r.flight + t <= 0.18 && facing < 0 && root <= impactLimit) continue;
         const along = Math.abs(r.vx * face.tx + (r.vy + G * t) * face.ty);
-        const match =
-          Math.cos(angle) * face.tx +
-          Math.sin(angle) * face.ty +
-          along / (Math.hypot(r.vx, r.vy + G * t) || 1);
+        const match = facing + along / (Math.hypot(r.vx, r.vy + G * t) || 1);
         if (hit && Math.abs(t - best) <= 1e-8 && match <= alignment) continue;
         best = t;
         hit = face;

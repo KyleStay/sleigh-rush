@@ -20,6 +20,33 @@ const { pathToFileURL } = require("node:url");
     assert.ok(
       await page.evaluate(() => level === 5 && ghost.some((p) => !p[3])),
     );
+    const ramps = await page.evaluate(() => {
+      const guide = ghost.filter((q) => q[8])[10][8],
+        [x, y] = guide.contact;
+      return [0, 80, 200].map((drop) => {
+        const raw = [
+          [0, 0],
+          [85, 65],
+          [180, 100],
+          [280, 95],
+          [400, 40],
+        ].map(([u, v]) => [x + u, y + v + drop]);
+        const path = drop ? fittedStroke(raw, z) : landingStroke(guide, raw, z);
+        const { stroke } = safeStroke(path, lines, start, z, "pencil");
+        const result = testStroke(stroke, lines, start);
+        return (
+          result.used &&
+          !result.crash &&
+          result.lipDistance * z < 6 &&
+          dist(stroke.at(-1), raw.at(-1)) < 0.01 &&
+          Math.abs(
+            direction(stroke.at(-2), stroke.at(-1)) -
+              direction(raw.at(-2), raw.at(-1)),
+          ) < 0.01
+        );
+      });
+    });
+    assert.deepEqual(ramps, [true, true, true]);
     const rough = await page.evaluate(() => {
       let crashes = 0,
         auto = 0;

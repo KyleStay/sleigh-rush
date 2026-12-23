@@ -173,3 +173,11 @@ assert.ok(sled.x > 100 && !sled.crash && sled.air === 0);
 console.log(
   "Two-sided catches, gravity release, crossing priority and split loop passed",
 );
+
+// Crossing the underside upright shortly after takeoff used to turn the
+// rider upside down instantly. The inverted approach above must still work.
+for (const path of [arch, [...arch].reverse()]) {
+  const hop = catchAtOrigin([path], 440, -70, 0, 0.075);
+  assert.ok(!hop.edge && !hop.crash && Math.abs(hop.a) < 0.01);
+  assert.ok(hop.vy < 0 && hop.vx === 440);
+}
