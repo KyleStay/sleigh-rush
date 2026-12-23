@@ -480,22 +480,10 @@ section button:first-of-type {
   height: 36px;
   font-size: 14px;
 }
-#courseActions:has(#sandbox[hidden]):has(#restoreLevel[hidden]):has(
-    #fixRide[hidden]
-  ) {
+#courseActions:has(#sandbox[hidden]):has(#restoreLevel[hidden]) {
   display: none;
 }
 #zoom #assist[aria-pressed="true"] {
   color: #77ffda;
   background: #ffffff14;
-}
-
-#fixRide {
-  background: #81ffda;
-  color: #112549;
-  width: 100px;
-  white-space: nowrap;
-}
-#courseActions:has(#fixRide:not([hidden])) #sandbox {
-  display: none;
 }

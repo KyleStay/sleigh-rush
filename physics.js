@@ -210,7 +210,7 @@ function fly(r, rails, dt) {
       impact > impactLimit ||
       (r.flight > 0.18 && Math.cos(r.a - Math.atan2(hit.ty, hit.tx)) < 0)
     )
-      wipeout(r, hit);
+      wipeout(r);
     else if (r.flight > 0.18)
       r.flips += Math.floor(
         (Math.abs(r.spin * r.flight) + 1.85) / (Math.PI * 2),
@@ -227,10 +227,9 @@ function fly(r, rails, dt) {
   }
   return dt - best;
 }
-function wipeout(r, edge) {
+function wipeout(r) {
   if (!r.detached && !r.crash)
     r.crash = {
-      stroke: edge?.stroke,
       x: r.x,
       y: r.y,
       vx: r.vx,
@@ -327,7 +326,7 @@ function advance(r, rails, dt) {
             r.edge = null;
             r.spin = 0;
           } else {
-            if (inward > impactLimit) wipeout(r, n);
+            if (inward > impactLimit) wipeout(r);
             r.speed *= Math.max(0, dot);
             r.vx = r.speed * n.tx;
             r.vy = r.speed * n.ty;

@@ -102,35 +102,6 @@ let ghost = [],
   editorCam = [0, 0],
   focus = null;
 let assist = true;
-let needsRepair = null,
-  crashStroke = null;
-function repairTarget() {
-  if (needsRepair && lines.includes(needsRepair)) return needsRepair;
-  if (
-    crashStroke &&
-    lines.includes(crashStroke) &&
-    !original.includes(crashStroke)
-  )
-    return crashStroke;
-  if (ghost.at(-1)?.[6]) return lines.findLast((l) => !original.includes(l));
-}
-$("fixRide").onclick = () => {
-  const target = repairTarget();
-  if (!target) return;
-  const base = lines.filter((l) => l !== target);
-  const fix = safeStroke(target, base, start, z, "pencil", true);
-  if (!fix.changed) {
-    say("Try a lower, longer slope");
-    return;
-  }
-  remember();
-  if (!base.length) start = leftEnd(fix.stroke);
-  lines = [...base, fix.stroke];
-  rebuild();
-  save();
-  say("Ride repaired · Undo to restore");
-};
-
 bind("assist", "magnet", () => {
   assist = !assist;
   $("assist").setAttribute("aria-pressed", assist);
@@ -154,12 +125,10 @@ function trace(track = rails, origin = start) {
     track === rails
       ? lowPoint
       : track.reduce((m, e) => Math.max(m, e.y, e.v), origin[1]);
-  let visitedLast = false;
   let idle = 0,
     wasGrounded = !!sim.edge;
   for (let i = 0; i < (sandbox() ? 14400 : 54000); i++) {
     const ground = !!sim.edge;
-    if (sim.edge?.stroke === lines.at(-1)) visitedLast = true;
     const landing = ground && !wasGrounded;
     const done =
       sim.crash ||
@@ -180,14 +149,7 @@ function trace(track = rails, origin = start) {
         landing,
         landingGuide(sim),
       ]);
-    if (done) {
-      if (track === rails) {
-        crashStroke = sim.crash?.stroke || null;
-        if ((!visitedLast || idle > 120) && !original.includes(lines.at(-1)))
-          needsRepair = lines.at(-1);
-      }
-      break;
-    }
+    if (done) break;
     wasGrounded = ground;
     advance(sim, track, 1 / 120);
     idle = Math.hypot(sim.vx, sim.vy) < 0.01 ? idle + 1 : 0;
@@ -354,7 +316,6 @@ function save() {
   }
 }
 function rebuild() {
-  needsRepair = crashStroke = null;
   stars = [];
   rails = railsFor(lines);
   finish = null;
@@ -527,7 +488,6 @@ function update() {
   $("reset").hidden = $("speed").hidden = edit;
   $("here").hidden = mode !== "pause";
   $("sandbox").hidden = !edit || level === 5;
-  $("fixRide").hidden = !edit || !repairTarget();
   $("restoreLevel").hidden = !edit || level === 4 || pristine();
   $("progress").hidden = edit || !finish;
   $("scrubber").hidden = mode !== "pause" || !recording.length;
@@ -773,7 +733,7 @@ bind("course", "map", () =>
 bind("help", "circle-help", () =>
   modal(
     "How to play",
-    "<p>The magnet tests new strokes and adjusts rough landings. If Santa still misses or crashes, tap Fix ride for a wider adjustment. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
+    "<p>The magnet tests new strokes and adjusts rough landings. If Santa misses or crashes, it automatically tries a wider adjustment when you lift your finger. Undo restores the previous track. Turn off the magnet for manual drawing. Tap the mint flight path for a landing or drag from it to keep drawing. Pink marks risky catches. A red cross shows a predicted crash. Tap the ghost to hide the preview. Pause and drag the replay slider, then tap Edit here to change a landing. Start on a downhill slope. Gravity powers the ride. Both sides of a line work. Cross another line to ride through it, or join ends to connect them. Drop at least three loop radii before a loop. Draw a ramp to fly across a gap.</p><p>Drag to sketch a trail or lay a straight line. Drag up from a trail end with the loop tool. For a curve, drag between endpoints, then move the bend and release.</p><p>Place the flag tool on a trail to move Santa. Pinch to zoom and pan. Tap the zoom percentage to recenter.</p><p>My Snowpark starts empty. Edits save on this device. Space plays or pauses. Esc returns to editing.</p>",
     [],
   ),
 );
@@ -1032,18 +992,10 @@ canvas.onpointerup = (e) => {
     lines.push(draft);
     curve = null;
     rebuild();
-    if (check?.crash || check?.missed) {
-      needsRepair = draft;
-      update();
-    }
     save();
-    say(
-      check?.changed
-        ? "Track adjusted"
-        : check?.crash
-          ? "Wipeout ahead · Try Fix ride"
-          : "",
-    );
+    if (check?.crash) say("Try a longer landing");
+    else if (check?.missed) say("Draw closer to the flight path");
+    else say("");
   }
   draft = [];
 };

@@ -22,8 +22,7 @@ const { pathToFileURL } = require("node:url");
     );
     const rough = await page.evaluate(() => {
       let crashes = 0,
-        auto = 0,
-        manual = 0;
+        auto = 0;
       for (let j = 0; j < 80; j++) {
         const x = 240 + (j % 10) * 29,
           y = 170 + Math.floor(j / 10) * 52;
@@ -40,33 +39,39 @@ const { pathToFileURL } = require("node:url");
         const check = testStroke(result.stroke, lines, start);
         if (check.crash) throw Error("Assisted crash " + j);
         if (check.used) auto++;
-        else {
-          const fixed = safeStroke(path, lines, start, z, "pencil", true);
-          const outcome = testStroke(fixed.stroke, lines, start);
-          if (outcome.used && !outcome.crash) manual++;
-        }
       }
-      return { crashes, auto, manual };
+      return { crashes, auto };
     });
     console.log("Uneven landing trials", rough);
+    assert.ok(rough.crashes > 30 && rough.auto === 80);
+    // A stroke too far below the flight for the old automatic search.
+    const touch = await page.context().newCDPSession(page);
+    const gesture = (type, x, y) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y, id: 0 }],
+      });
+    const drawMiss = async () => {
+      await gesture("touchStart", 95, 615);
+      for (let i = 1; i <= 12; i++)
+        await gesture("touchMove", 95 + i * 10, 615);
+      await gesture("touchEnd");
+    };
+    await page.tap("#assist");
+    await drawMiss();
     assert.ok(
-      rough.crashes > 30 &&
-        rough.auto >= 60 &&
-        rough.auto + rough.manual === 80,
-    );
-    await page.evaluate(() => {
-      remember();
-      lines.push(sample([440, 350], [710, 350]));
-      rebuild();
-    });
-    assert.ok(await page.evaluate(() => !!ghost.at(-1)[6]));
-    await page.tap("#fixRide");
-    assert.ok(
-      await page.evaluate(() => ghost.some((q) => q[7]) && !ghost.at(-1)[6]),
+      await page.evaluate(() => lines.length === 2 && !ghost.some((q) => q[7])),
     );
     await page.tap("#undo");
-    assert.ok(await page.evaluate(() => !!ghost.at(-1)[6]));
+    await page.tap("#assist");
+    await drawMiss();
+    assert.ok(
+      await page.evaluate(
+        () => lines.length === 2 && ghost.some((q) => q[7]) && !ghost.at(-1)[6],
+      ),
+    );
     await page.tap("#undo");
+    assert.ok(await page.evaluate(() => lines.length === 1));
     const candidates = await page.evaluate(() => {
       const checks = ghost.filter((q) => q[8]);
       return checks.map((q) => {

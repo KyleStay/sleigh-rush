@@ -233,7 +233,7 @@ function testStroke(stroke, base, origin) {
   };
 }
 
-function safeStroke(stroke, base, origin, zoom, kind, force = false) {
+function safeStroke(stroke, base, origin, zoom, kind) {
   const assess = (path) =>
     testStroke(path, base, base.length ? origin : leftEnd(path));
   const first = assess(stroke);
@@ -250,12 +250,13 @@ function safeStroke(stroke, base, origin, zoom, kind, force = false) {
     (kind !== "loop" || first.loops)
   )
     return keep;
-  const radius = (force ? 360 : first.crash ? 210 : 75) / zoom;
+  // Search once in order of distance, including the wider recovery zone.
+  const radius = 360 / zoom;
   const entry = nearbyEnd(stroke[0], base, 1),
     exit = nearbyEnd(stroke.at(-1), base, 1);
   const a = stroke[0],
     b = stroke.at(-1);
-  const budget = performance.now() + (force ? 450 : 110);
+  const budget = performance.now() + 450;
   function* alternatives() {
     if (kind === "loop") {
       const height = stroke.reduce((h, p) => Math.max(h, a[1] - p[1]), 0);
@@ -291,7 +292,7 @@ function safeStroke(stroke, base, origin, zoom, kind, force = false) {
         }
       }
     }
-    if (!base.length || (entry && exit && !force)) return;
+    if (!base.length) return;
     // Look for a catch near the entire drawn path, including when the player
     // drew backwards or began far away from the predicted flight.
     let guides = first.landings;
@@ -328,10 +329,8 @@ function safeStroke(stroke, base, origin, zoom, kind, force = false) {
       if (tail.length) yield landingStroke(guide, [p, ...tail], zoom, anchor);
       if (forward(end) > 42 / zoom)
         yield landingStroke(guide, [p, end], zoom, anchor);
-      if (!anchor || force) {
-        const length = Math.max(65 / zoom, forward(end));
-        yield sample(guide.point, along(p, guide.angle, length));
-      }
+      const length = Math.max(65 / zoom, forward(end));
+      yield sample(guide.point, along(p, guide.angle, length));
     }
   }
   for (const candidate of alternatives()) {
